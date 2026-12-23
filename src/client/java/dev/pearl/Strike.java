@@ -30,7 +30,7 @@ public final class Strike extends PanelScreen {
     }
     public Vec3 eye() { return center.subtract(Vec3.directionFromRotation(pitch,yaw).scale(distance)); }
     public float fov() { return MAP_ENGINE.on()?54:(float)Math.min(54,54*distance/3); }
-    public boolean show(Player p) { return p==me || LIVE.on() && me.distanceTo(p)<=RADIUS.value; }
+    public boolean show(Player p) { return p==me || LIVE.on() && insideMap(p.position()); }
     private Vec3 landing() { return shot==null?target:shot.path().landing(); }
     public void addPreview(LevelRenderState state) {
         if(!LAND.on() || MODEL.on() || target==null || me==null || mc.player!=me) return;
@@ -57,10 +57,17 @@ public final class Strike extends PanelScreen {
                 .fma((float)((width*.5-x)*scale),camera.leftVector())
                 .fma((float)((height*.5-y)*scale),camera.upVector()).normalize();
         var from=camera.position();
-        var hit=mc.level.clip(new ClipContext(from,from.add(new Vec3(dir).scale(350)),
+        var hit=mc.level.clip(new ClipContext(from,from.add(new Vec3(dir).scale(MAP_ENGINE.v3()?650:350)),
                 ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,me));
-        if(hit.getType()==HitResult.Type.MISS || hit.getLocation().distanceTo(me.position())>RADIUS.value) return null;
+        if(hit.getType()==HitResult.Type.MISS) return null;
+        if(!insideMap(hit.getLocation())) return null;
         return hit.getLocation();
+    }
+    private int radius() { return MAP_ENGINE.v3() && DOME.on()?Math.max(160,RADIUS.value):RADIUS.value; }
+    private boolean insideMap(Vec3 point) {
+        Vec3 delta=point.subtract(me.position());
+        return MAP_ENGINE.v3()?delta.horizontalDistance()<=radius() && point.y>=mc.level.getMinY()
+                && point.y<=mc.level.getMaxY()+1:delta.length()<=RADIUS.value;
     }
     private void preview(GuiGraphics g) {
         if(target==null) return;
@@ -116,7 +123,7 @@ public final class Strike extends PanelScreen {
         g.nextStratum();
         panel(g,6,6,width-12,22,PANEL);
         text(g,"PEARL",14,13,MINT); text(g,"STRIKE",51,13,WHITE);
-        if(width>=410) text(g,fmt("%d m   /   %.1fx",RADIUS.value,50/distance),width/2-55,13,GREY);
+        if(width>=410) text(g,fmt("%d m   /   %.1fx",radius(),50/distance),width/2-55,13,GREY);
         button(g,width-150,8,68,"Player  [R]",false,this::reset);
         button(g,width-78,8,66,"Close",false,this::onClose);
         int top=34;
@@ -185,7 +192,7 @@ public final class Strike extends PanelScreen {
             double k=distance*2*Math.tan(Math.toRadians(fov()/2))/height;
             Vec3 next=center.add(new Vec3(new Vector3f(camera.leftVector())).scale(dx*k))
                     .add(new Vec3(new Vector3f(camera.upVector())).scale(dy*k));
-            if(next.distanceTo(me.position())<RADIUS.value) center=next;
+            if(insideMap(next)) center=next;
         }
         return true;
     }

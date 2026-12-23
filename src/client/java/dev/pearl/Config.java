@@ -28,8 +28,8 @@ enum Config {
     ALERTS("Notifications",1), HUD("Target HUD",1), DEBUG("Debug overlay",0),
     NX("Notice X",98,0,100,1), NY("Notice Y",8,0,100,1),
     HX("Status X",2,0,100,1), HY("Status Y",85,0,100,1),
-    INTER_ENGINE("Engine Version",1,"V1","V2"), STRIKE_ENGINE("Engine Version",1,"V1","V2"),
-    MAP_ENGINE("Engine Version",1,"V1","V2"), LINE_ENGINE("Engine Version",1,"V1","V2");
+    INTER_ENGINE("Engine Version",2,"V1","V2","V3"), STRIKE_ENGINE("Engine Version",2,"V1","V2","V3"),
+    MAP_ENGINE("Engine Version",2,"V1","V2","V3"), LINE_ENGINE("Engine Version",2,"V1","V2","V3");
 
     static final Set<String> friends = new TreeSet<>(), targets = new TreeSet<>();
     private static final java.nio.file.Path FILE = FabricLoader.getInstance().getConfigDir().resolve("pearlhelper.json");
@@ -37,13 +37,14 @@ enum Config {
     final String[] choices;
     final int min,max,step;
     int value;
-    private int inactive;
+    private final int[] profiles=new int[3];
     Config(String label,int v) { this(label,v,"Off","On"); }
     Config(String label,int v,String... choices) { this(label,v,0,choices.length-1,1,choices); }
     Config(String label,int v,int min,int max,int step,String... choices) {
-        this.label=label; inactive=value=v; this.min=min; this.max=max; this.step=step; this.choices=choices;
+        this.label=label; value=v; Arrays.fill(profiles,v); this.min=min; this.max=max; this.step=step; this.choices=choices;
     }
     boolean on() { return value!=0; }
+    boolean v3() { return value==2; }
     String text() { return choices.length==0 ? Integer.toString(value) : choices[value]; }
     void change(int n) {
         int next=value+n*step;
@@ -51,16 +52,17 @@ enum Config {
     }
     // Keep safety filters / key bindings common. Each engine owns its tuning.
     Config profile() {
-        if(ordinal()>=RANGE.ordinal() && ordinal()<=REACTION.ordinal()) return INTER_ENGINE;
-        if(this==MODE || this==DELAY || this==GRACE || this==RESET || this==EXPIRE) return STRIKE_ENGINE;
-        if(ordinal()>=RADIUS.ordinal() && ordinal()<=DOME.ordinal()) return MAP_ENGINE;
-        if(this==COLOR || this==SIZE || this==FLYING) return LINE_ENGINE;
+        if(ordinal()>=RANGE.ordinal() && ordinal()<=REACTION.ordinal() || this==IARC || this==TRACK || this==FOLLOW) return INTER_ENGINE;
+        if(this==MODE || this==DELAY || this==GRACE || this==RESET || this==EXPIRE || this==ARC || this==GUARD || this==TOLERANCE) return STRIKE_ENGINE;
+        if(ordinal()>=RADIUS.ordinal() && ordinal()<=ZOOM.ordinal()) return MAP_ENGINE;
+        if(this==COLOR || this==SIZE || this==FLYING || this==DOT) return LINE_ENGINE;
         return null;
     }
     void select(int version) {
         if(value==version) return;
         for(Config c:values()) if(c.profile()==this) {
-            int old=c.value; c.value=c.inactive; c.inactive=old;
+            c.profiles[value]=c.value;
+            c.value=c.profiles[version];
         }
         value=version;
         save();
@@ -85,8 +87,19 @@ enum Config {
             for (Config c:values()) if (data.has(c.name())) c.value=Math.clamp(data.get(c.name()).getAsInt(),c.min,c.max);
             if(!data.has("IHIGH")) IHIGH.value=HIGH.value;
             JsonObject other=data.has("inactive")?data.getAsJsonObject("inactive"):new JsonObject();
-            for(Config c:values()) if(c.profile()!=null)
-                c.inactive=other.has(c.name())?Math.clamp(other.get(c.name()).getAsInt(),c.min,c.max):c.value;
+            JsonObject saved=data.has("profiles")?data.getAsJsonObject("profiles"):new JsonObject();
+            for(Config c:values()) if(c.profile()!=null) {
+                Arrays.fill(c.profiles,c.value);
+                int active=c.profile().value;
+                if(active<2 && other.has(c.name()))
+                    c.profiles[1-active]=Math.clamp(other.get(c.name()).getAsInt(),c.min,c.max);
+                if(saved.has(c.name())) {
+                    var values=saved.getAsJsonArray(c.name());
+                    for(int i=0;i<Math.min(3,values.size());i++)
+                        c.profiles[i]=Math.clamp(values.get(i).getAsInt(),c.min,c.max);
+                }
+                c.profiles[active]=c.value;
+            }
             if(data.has("friends")) data.getAsJsonArray("friends").forEach(e->friends.add(e.getAsString()));
             if(data.has("targets")) data.getAsJsonArray("targets").forEach(e->targets.add(e.getAsString()));
         } catch(Exception e) { Pearl.LOG.warn("Cannot read Pearl Helper config",e); }
@@ -96,9 +109,12 @@ enum Config {
             var gson=new GsonBuilder().setPrettyPrinting().create();
             var data=new JsonObject();
             for(Config c:values()) data.addProperty(c.name(),c.value);
-            var other=new JsonObject();
-            for(Config c:values()) if(c.profile()!=null) other.addProperty(c.name(),c.inactive);
-            data.add("inactive",other);
+            var saved=new JsonObject();
+            for(Config c:values()) if(c.profile()!=null) {
+                c.profiles[c.profile().value]=c.value;
+                saved.add(c.name(),gson.toJsonTree(c.profiles));
+            }
+            data.add("profiles",saved);
             data.add("friends",gson.toJsonTree(friends));
             data.add("targets",gson.toJsonTree(targets));
             Files.writeString(FILE,gson.toJson(data));

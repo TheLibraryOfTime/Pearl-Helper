@@ -101,7 +101,10 @@ public final class Hud {
     }
     private static void live(GuiGraphics g) {
         float partial=mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-        if(TRAJECTORY.on() && me.isHolding(net.minecraft.world.item.Items.ENDER_PEARL)) {
+        boolean comparing=Diagnostics.comparing();
+        if(comparing) Diagnostics.reference(g);
+        if(TRAJECTORY.on() && me.isHolding(net.minecraft.world.item.Items.ENDER_PEARL)
+                && !(LINE_ENGINE.v3() && (comparing || target!=null && ROUTE.on()))) {
             // Mouse look updates between game ticks. Trace from the interpolated eye each frame.
             Vec3 start=me.getEyePosition(partial).add(0,-.1,0);
             Vec3 velocity=Launch.direction(me.getYRot(),me.getXRot()).add(Launch.carry(me));
@@ -109,7 +112,7 @@ public final class Hud {
         }
         paths.forEach((id,p)->{
             if(mc.level.getEntity(id) instanceof net.minecraft.world.entity.projectile.Projectile e)
-                solid(g,p,e.getOwner()==me?colors[COLOR.value]:RED,e.getPosition(partial));
+                solid(g,p,e.getOwner()==me?(comparing?GOLD:colors[COLOR.value]):RED,e.getPosition(partial));
         });
     }
     static int x(GuiGraphics g,Config c,int w) { return (g.guiWidth()-w)*c.value/100; }
@@ -138,7 +141,7 @@ public final class Hud {
                         e.getOwner()==me?colors[COLOR.value]:RED));
             }
             if(target!=null) {
-                if(ROUTE.on() && shot!=null) path(g,shot.path(),MINT);
+                if(ROUTE.on() && shot!=null && !Diagnostics.comparing()) path(g,shot.path(),MINT);
                 marker(g,target,shot==null?RED:MINT,1);
             }
             Diagnostics.draw(g,false);

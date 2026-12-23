@@ -10,10 +10,10 @@ final class Settings extends PanelScreen {
     private static final Config[] BEGIN={INTERCEPT,COMBAT,MODE,RADIUS,TRAJECTORY,ALERTS,NX};
     private static final Config[] ENGINES={INTER_ENGINE,null,STRIKE_ENGINE,MAP_ENGINE,LINE_ENGINE,null};
     private static final String[][] HELP={
-        {"Initial impact estimate","Track pearl and match landing"},null,
-        {"Classic ballistic solver","Sent movement + spread-aware arcs"},
-        {"Fixed pivot camera","Cursor zoom and faster orbit"},
-        {"Tick updates, custom styles","Frame updates, solid line"},null};
+        {"Initial impact estimate","Track pearl and match landing","Refined launch angles + tracking"},null,
+        {"Classic ballistic solver","Sent movement + spread-aware arcs","Refine actual packet angles"},
+        {"Fixed pivot camera","Cursor zoom and faster orbit","Terrain-aware range dome"},
+        {"Tick updates, custom styles","Frame updates, solid line","Compare planned and server paths"},null};
     private boolean choosing;
     private int tab,scroll,drag;
     private boolean editor;
@@ -73,17 +73,18 @@ final class Settings extends PanelScreen {
             buttons.clear();
             g.nextStratum();
             g.fill(0,0,width,height,0xb0080d14);
-            int px=width/2-114,py=height/2-48;
-            panel(g,px,py,228,96,TILE);
+            int px=width/2-114,py=height/2-59;
+            panel(g,px,py,228,118,TILE);
             text(g,"Engine Version",px+12,py+10,MINT);
-            for(int i=0;i<2;i++) {
+            int hover=engine.value;
+            for(int i=0;i<3;i++) {
                 int version=i;
-                button(g,px+10,py+26+22*i,208,i==0?"V1":"V2  (recommended)",engine.value==i,()->{
+                button(g,px+10,py+26+22*i,208,engine.choices[i]+(i==2?"  (recommended)":""),engine.value==i,()->{
                     engine.select(version); choosing=false; scroll=0;
                 });
+                if(buttons.getLast().contains(x,y)) hover=i;
             }
-            int hover=buttons.getFirst().contains(x,y)?0:buttons.getLast().contains(x,y)?1:engine.value;
-            text(g,HELP[tab][hover],px+11,py+76,WHITE);
+            text(g,HELP[tab][hover],px+11,py+98,WHITE);
         }
     }
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy) {

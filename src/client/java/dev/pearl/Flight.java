@@ -18,9 +18,11 @@ final class Flight {
         // ThrownEnderpearl.onHit teleports to oldPosition(), before the last move.
         Vec3 landing() { return hit ? points.get(points.size()-2) : end(); }
     }
-    record Shot(Mode mode, Vec3 aim, Path path) {
-        float yaw() { return (float)Math.toDegrees(Math.atan2(-aim.x, aim.z)); }
-        float pitch() { return (float)Math.toDegrees(Math.atan2(-aim.y, aim.horizontalDistance())); }
+    record Shot(Mode mode, Vec3 aim, Path path,float yaw,float pitch) {
+        Shot(Mode mode,Vec3 aim,Path path) {
+            this(mode,aim,path,(float)Math.toDegrees(Math.atan2(-aim.x,aim.z)),
+                    (float)Math.toDegrees(Math.atan2(-aim.y,aim.horizontalDistance())));
+        }
     }
     static Vec3 origin(Player p) { return p.getEyePosition().add(0,-.1,0); }
     static Vec3 inertia(Player p) {
@@ -35,7 +37,7 @@ final class Flight {
         var world = owner.level();
         var points = new ArrayList<Vec3>();
         points.add(pos);
-        for (int i=0; i<180; i++) {
+        for (int i=0; i<Envelope.TICKS; i++) {
             BlockPos block = BlockPos.containing(pos);
             if (!world.getChunkSource().hasChunk(block.getX()>>4,block.getZ()>>4) || pos.y < world.getMinY()-4) break;
             boolean wet = world.getFluidState(block).is(FluidTags.WATER);
@@ -89,7 +91,8 @@ final class Flight {
         Vec3 delta = target.subtract(start);
         double s=0, g=0, ds=1, dg=0;
         Shot best = null;
-        for (int i=0;i<180;i++) {
+        int ticks=choice!=null && choice.request.refine || ignoreBlocks && Config.STRIKE_ENGINE.v3()?Envelope.TICKS:180;
+        for (int i=0;i<ticks;i++) {
             ds *= DRAG;
             dg = (dg+.03)*DRAG;
             Vec3 u = delta.add(0,g,0).subtract(carry.scale(s));

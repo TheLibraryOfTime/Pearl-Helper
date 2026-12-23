@@ -42,10 +42,10 @@ public final class Launch {
     static final class Request {
         final int arc;
         final Vec3 landing;
-        final boolean guard;
+        final boolean guard,refine;
         boolean rejected;
-        Request(int arc,Vec3 landing,boolean guard) {
-            this.arc=arc; this.landing=landing; this.guard=guard;
+        Request(int arc,Vec3 landing,boolean guard,boolean refine) {
+            this.arc=arc; this.landing=landing; this.guard=guard; this.refine=refine;
         }
     }
     static final class Choice {
@@ -57,8 +57,28 @@ public final class Launch {
         void test(Player p,Mode mode,Vec3 start,Vec3 carry,Vec3 aim,Vec3 target) {
             float yaw=(float)Math.toDegrees(Math.atan2(-aim.x,aim.z));
             float pitch=(float)Math.toDegrees(Math.atan2(-aim.y,aim.horizontalDistance()));
-            Vec3 velocity=direction(yaw,pitch).add(carry);
+            Vec3 direction=direction(yaw,pitch);
+            float sendYaw=yaw,sendPitch=pitch;
+            if(request.refine) {
+                // Vanilla indexes a 65536-entry sine table. The analytical angle can
+                // truncate into the neighbouring cell, especially for negative yaw.
+                double error=direction.distanceToSqr(aim);
+                for(int i=-2;i<=2;i++) for(int j=-2;j<=2;j++) {
+                    float y=Mth.wrapDegrees(yaw+i*(180f/65536));
+                    float x=Math.clamp(pitch+j*(180f/65536),-90f,90f);
+                    Vec3 candidate=direction(y,x);
+                    double d=candidate.distanceToSqr(aim);
+                    if(d<error) { error=d; direction=candidate; sendYaw=y; sendPitch=x; }
+                }
+            }
+            Vec3 velocity=direction.add(carry);
             Path path=trace(p,start,velocity);
+            if(request.refine && (!path.hit() || path.end().distanceToSqr(target)>.0225) &&
+                    (sendYaw!=yaw || sendPitch!=pitch)) {
+                sendYaw=yaw; sendPitch=pitch;
+                velocity=direction(yaw,pitch).add(carry);
+                path=trace(p,start,velocity);
+            }
             if(!path.hit() || path.end().distanceToSqr(target)>.0225) return;
             Vec3 goal=request.landing==null?target:request.landing;
             double error=distance(path,goal);
@@ -80,7 +100,7 @@ public final class Launch {
             };
             if(score<best) {
                 best=score;
-                selected=new Shot(mode,aim,path);
+                selected=new Shot(mode,aim,path,sendYaw,sendPitch);
             }
         }
         private double distance(Path path,Vec3 goal) {
