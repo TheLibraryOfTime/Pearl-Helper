@@ -67,6 +67,7 @@ public final class Hud {
     }
     static void path(GuiGraphics g,Flight.Path path,int c) {
         if(path==null) return;
+        if(LINE_ENGINE.on()) { solid(g,path,c,null); return; }
         Pt prev=null;
         int i=0;
         for(Vec3 v:path.points()) {
@@ -81,6 +82,35 @@ public final class Hud {
             prev=pt; i++;
         }
         if(path.hit()) marker(g,path.end(),c,MARK.value);
+    }
+    private static void solid(GuiGraphics g,Flight.Path path,int c,Vec3 from) {
+        Pt previous=from==null?null:project(g,from);
+        for(Vec3 v:path.points()) {
+            Pt pt=project(g,v);
+            if(pt!=null && previous!=null && Math.abs(pt.x-previous.x)+Math.abs(pt.y-previous.y)<.65) continue;
+            line(g,previous,pt,c,SIZE.value);
+            previous=pt;
+        }
+        if(path.hit() && DOT.on()) {
+            Pt pt=project(g,path.end());
+            if(pt==null) return;
+            int x=Math.round(pt.x),y=Math.round(pt.y);
+            g.fill(x-3,y-3,x+3,y+3,0x9909121c);
+            g.fill(x-2,y-2,x+2,y+2,c);
+        }
+    }
+    private static void live(GuiGraphics g) {
+        float partial=mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        if(TRAJECTORY.on() && me.isHolding(net.minecraft.world.item.Items.ENDER_PEARL)) {
+            // Mouse look updates between game ticks. Trace from the interpolated eye each frame.
+            Vec3 start=me.getEyePosition(partial).add(0,-.1,0);
+            Vec3 velocity=Launch.direction(me.getYRot(),me.getXRot()).add(Launch.carry(me));
+            solid(g,Flight.trace(me,start,velocity),colors[COLOR.value],null);
+        }
+        paths.forEach((id,p)->{
+            if(mc.level.getEntity(id) instanceof net.minecraft.world.entity.projectile.Projectile e)
+                solid(g,p,e.getOwner()==me?colors[COLOR.value]:RED,e.getPosition(partial));
+        });
     }
     static int x(GuiGraphics g,Config c,int w) { return (g.guiWidth()-w)*c.value/100; }
     static int y(GuiGraphics g,Config c,int h) { return (g.guiHeight()-h)*c.value/100; }
@@ -101,13 +131,17 @@ public final class Hud {
     public static void draw(GuiGraphics g,boolean editor) {
         if(me==null || mc.level==null) return;
         if(!editor) {
-            path(g,hand,colors[COLOR.value]);
-            paths.forEach((id,p)->path(g,p,mc.level.getEntity(id) instanceof net.minecraft.world.entity.projectile.Projectile e &&
-                    e.getOwner()==me?colors[COLOR.value]:RED));
+            if(LINE_ENGINE.on()) live(g);
+            else {
+                path(g,hand,colors[COLOR.value]);
+                paths.forEach((id,p)->path(g,p,mc.level.getEntity(id) instanceof net.minecraft.world.entity.projectile.Projectile e &&
+                        e.getOwner()==me?colors[COLOR.value]:RED));
+            }
             if(target!=null) {
                 if(ROUTE.on() && shot!=null) path(g,shot.path(),MINT);
                 marker(g,target,shot==null?RED:MINT,1);
             }
+            Diagnostics.draw(g,false);
         }
         if(editor || HUD.on() && target!=null) {
             int x=x(g,HX,135),y=y(g,HY,38);

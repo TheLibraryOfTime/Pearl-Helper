@@ -8,6 +8,13 @@ import static dev.pearl.Config.*;
 final class Settings extends PanelScreen {
     private static final String[] TABS={"Intercept","Combat","Strike","Map","Trajectory","HUD"};
     private static final Config[] BEGIN={INTERCEPT,COMBAT,MODE,RADIUS,TRAJECTORY,ALERTS,NX};
+    private static final Config[] ENGINES={INTER_ENGINE,null,STRIKE_ENGINE,MAP_ENGINE,LINE_ENGINE,null};
+    private static final String[][] HELP={
+        {"Initial impact estimate","Track pearl and match landing"},null,
+        {"Classic ballistic solver","Sent movement + spread-aware arcs"},
+        {"Fixed pivot camera","Cursor zoom and faster orbit"},
+        {"Tick updates, custom styles","Frame updates, solid line"},null};
+    private boolean choosing;
     private int tab,scroll,drag;
     private boolean editor;
     private double dx,dy;
@@ -32,12 +39,17 @@ final class Settings extends PanelScreen {
             button(g,l+8,top+36+21*i,76,TABS[i],i==tab,()->{tab=n;scroll=0;});
         }
         button(g,l+8,top+h-27,76,"Edit HUD",false,()->editor=true);
-        int count=BEGIN[tab+1].ordinal()-BEGIN[tab].ordinal(),visible=(h-58)/21;
+        Config engine=ENGINES[tab];
+        var rows=java.util.EnumSet.range(BEGIN[tab],Config.values()[BEGIN[tab+1].ordinal()-1])
+                .stream().filter(Config::visible).toList();
+        int extra=engine==null?0:22;
+        int count=rows.size(),visible=(h-58-extra)/21;
         scroll=Math.clamp(scroll,0,Math.max(0,count-visible));
         int left=l+94,right=l+w-12;
+        if(engine!=null) button(g,left,top+36,right-left,"Engine Version   /   "+engine.text(),false,()->choosing=true);
         for(int i=0;i<Math.min(visible,count-scroll);i++) {
-            Config c=Config.values()[BEGIN[tab].ordinal()+scroll+i];
-            int row=top+36+i*21;
+            Config c=rows.get(scroll+i);
+            int row=top+36+extra+i*21;
             Button b=new Button(left,row,right-left,19,n->{c.change(n);Config.save();});
             buttons.add(b);
             panel(g,left,row,right-left,19,b.contains(x,y)?0xff31404b:0xff1a232e);
@@ -52,17 +64,34 @@ final class Settings extends PanelScreen {
             }
         }
         if(count>visible) {
-            int start=top+36+scroll*visible*21/count;
+            int start=top+36+extra+scroll*visible*21/count;
             g.fill(right+3,start,right+5,start+visible*visible*21/count,MINT);
         }
         text(g,tab==1?"0 s disables a condition":tab==0?"Friends "+friends.size()+"    Targets "+targets.size():
                 "LMB / RMB   Change     Scroll   List",left,top+h-17,GREY);
+        if(choosing && engine!=null) {
+            buttons.clear();
+            g.nextStratum();
+            g.fill(0,0,width,height,0xb0080d14);
+            int px=width/2-114,py=height/2-48;
+            panel(g,px,py,228,96,TILE);
+            text(g,"Engine Version",px+12,py+10,MINT);
+            for(int i=0;i<2;i++) {
+                int version=i;
+                button(g,px+10,py+26+22*i,208,i==0?"V1":"V2  (recommended)",engine.value==i,()->{
+                    engine.select(version); choosing=false; scroll=0;
+                });
+            }
+            int hover=buttons.getFirst().contains(x,y)?0:buttons.getLast().contains(x,y)?1:engine.value;
+            text(g,HELP[tab][hover],px+11,py+76,WHITE);
+        }
     }
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy) {
         scroll-=(int)Math.signum(dy); return true;
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean twice) {
         if(super.mouseClicked(e,twice)) return true;
+        if(choosing) { choosing=false; return true; }
         if(!editor) return false;
         for(int i=1;i<=2;i++) {
             int w=i==1?196:135,h=i==1?22:38;

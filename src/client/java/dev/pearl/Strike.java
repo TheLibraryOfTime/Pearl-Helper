@@ -3,6 +3,8 @@ package dev.pearl;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.input.*;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.state.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.player.Player;
@@ -17,6 +19,7 @@ public final class Strike extends PanelScreen {
     public float yaw,pitch;
     private Vec3 center;
     private double distance;
+    private final RangeDome dome=new RangeDome();
     private String safety="";
     private int risk;
     private Flight.Shot sampled;
@@ -26,8 +29,27 @@ public final class Strike extends PanelScreen {
         center=me.position(); distance=50; pitch=56; yaw=me.getYRot();
     }
     public Vec3 eye() { return center.subtract(Vec3.directionFromRotation(pitch,yaw).scale(distance)); }
-    public float fov() { return (float)Math.min(54,54*distance/3); }
+    public float fov() { return MAP_ENGINE.on()?54:(float)Math.min(54,54*distance/3); }
     public boolean show(Player p) { return p==me || LIVE.on() && me.distanceTo(p)<=RADIUS.value; }
+    private Vec3 landing() { return shot==null?target:shot.path().landing(); }
+    public void addPreview(LevelRenderState state) {
+        if(!LAND.on() || MODEL.on() || target==null || me==null || mc.player!=me) return;
+        // A second render state only: never add a fake player to the level.
+        if(mc.getEntityRenderDispatcher().extractEntity(me,1f) instanceof AvatarRenderState skin) {
+            Vec3 pos=landing();
+            skin.x=pos.x; skin.y=pos.y; skin.z=pos.z;
+            skin.distanceToCameraSq=eye().distanceToSqr(pos);
+            skin.nameTag=null; skin.scoreText=null;
+            skin.isInvisible=false; skin.isInvisibleToPlayer=false; skin.isSpectator=false;
+            skin.shadowPieces.clear();
+            skin.lightCoords=0xf000f0;
+            skin.walkAnimationSpeed=0;
+            skin.xRot=0; skin.yRot=0;
+            skin.outlineColor=MINT;
+            state.haveGlowingEntities=true;
+            state.entityRenderStates.add(skin);
+        }
+    }
     private Vec3 pick(double x,double y) {
         var camera=mc.gameRenderer.getMainCamera();
         double scale=Math.tan(Math.toRadians(fov()/2))*2/height;
@@ -46,7 +68,7 @@ public final class Strike extends PanelScreen {
         marker(g,target,shot==null?RED:MINT,0);
         if(SPREAD.on() && shot!=null) spread(g);
         if(!LAND.on()) return;
-        Vec3 base=shot==null?target:shot.path().landing();
+        Vec3 base=landing();
         var bounds=me.getBoundingBox().move(base.subtract(me.position()));
         boolean collision=!mc.level.noCollision(me,bounds.deflate(.001));
         boolean fall=mc.level.noCollision(me,bounds.expandTowards(0,-3,0));
@@ -54,12 +76,14 @@ public final class Strike extends PanelScreen {
                 || mc.level.getFluidState(BlockPos.containing(base.add(0,-.1,0))).is(FluidTags.LAVA);
         safety=lava?"Lava":collision?"Collision":fall?"No footing":"Clear";
         risk=lava||collision?RED:fall?GOLD:MINT;
-        box(g,bounds,risk);
-        box(g,AABB.ofSize(base.add(0,1.56,0),.46,.46,.46),risk);
+        if(MODEL.on()) {
+            box(g,bounds,risk);
+            box(g,AABB.ofSize(base.add(0,1.56,0),.46,.46,.46),risk);
+        } else marker(g,base,risk,1);
     }
     // Sample the vanilla triangular launch noise with a fixed seed to avoid flicker.
     private void spread(GuiGraphics g) {
-        if(sampled!=shot) {
+        if(!shot.equals(sampled) || me.tickCount%10==0 && sampled!=shot) {
             sampled=shot;
             samples.clear();
             var points=shot.path().points();
@@ -85,25 +109,28 @@ public final class Strike extends PanelScreen {
         super.render(g,x,y,t);
         if(me==null || mc.level==null) return;
         Vec3 point=pick(x,y);
+        if(DOME.on()) dome.draw(g);
         if(point!=null && x>92 && x<width-116 && y>30 && y<height-25) marker(g,point,WHITE,1);
         preview(g);
         marker(g,me.position(),GOLD,1);
         g.nextStratum();
         panel(g,6,6,width-12,22,PANEL);
         text(g,"PEARL",14,13,MINT); text(g,"STRIKE",51,13,WHITE);
-        text(g,fmt("%d m   /   %.1fx",RADIUS.value,50/distance),width/2-36,13,GREY);
+        if(width>=410) text(g,fmt("%d m   /   %.1fx",RADIUS.value,50/distance),width/2-55,13,GREY);
+        button(g,width-150,8,68,"Player  [R]",false,this::reset);
         button(g,width-78,8,66,"Close",false,this::onClose);
         int top=34;
-        panel(g,6,top,85,157,PANEL);
+        panel(g,6,top,85,176,PANEL);
         text(g,"LAYERS",13,top+7,GREY);
         option(g,12,top+21,"Players",LIVE);
         option(g,12,top+41,"Landing",LAND);
         option(g,12,top+61,"Path",ROUTE);
         option(g,12,top+81,"Throw type",REQUIRED);
         option(g,12,top+101,"Spread",SPREAD);
-        button(g,12,top+130,22,"Top",false,()->pitch=89.99f);
-        button(g,37,top+130,20,"Iso",false,()->{pitch=35.264f;yaw=45;});
-        button(g,60,top+130,25,"R",false,this::reset);
+        option(g,12,top+121,"Range dome",DOME);
+        button(g,12,top+150,22,"Top",false,()->pitch=89.99f);
+        button(g,37,top+150,20,"Iso",false,()->{pitch=35.264f;yaw=45;});
+        button(g,60,top+150,25,MODEL.text(),false,()->MODEL.change(1));
         int l=width-113;
         panel(g,l,top,107,176,PANEL);
         text(g,"TARGET",l+7,top+7,GREY);
@@ -125,6 +152,7 @@ public final class Strike extends PanelScreen {
         String controls="RMB  Orbit   /   MMB  Pan   /   Wheel  Zoom   /   F  Focus";
         text(g,controls,14,height-18,GREY);
         if(point!=null && width>500) text(g,fmt("%.2f   %.2f   %.2f",point.x,point.y,point.z),width-156,height-18,WHITE);
+        Diagnostics.draw(g,true);
         alerts(g,false);
     }
     private void focus() { if(target!=null) { center=target; distance=Math.min(distance,9); } }
@@ -138,7 +166,7 @@ public final class Strike extends PanelScreen {
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean twice) {
         if(super.mouseClicked(e,twice)) return true;
-        if(e.button()!=0 || e.y()<30 || e.y()>height-25 || e.x()<92 && e.y()<192 || e.x()>width-114 && e.y()<211) return false;
+        if(e.button()!=0 || e.y()<30 || e.y()>height-25 || e.x()<92 && e.y()<211 || e.x()>width-114 && e.y()<211) return false;
         Vec3 pick=pick(e.x(),e.y());
         if(pick==null) note("Outside map or no surface",true);
         else {
@@ -149,8 +177,9 @@ public final class Strike extends PanelScreen {
     }
     @Override public boolean mouseDragged(MouseButtonEvent e,double dx,double dy) {
         if(e.button()==1) {
-            yaw-=dx*.38f;
-            pitch=Math.clamp(pitch+(float)dy*.38f,-89.99f,89.99f);
+            float speed=MAP_ENGINE.on()?SENS.value*.0065f:.38f;
+            yaw-=dx*speed;
+            pitch=Math.clamp(pitch+(float)dy*speed,-89.99f,89.99f);
         } else if(e.button()==2) {
             var camera=mc.gameRenderer.getMainCamera();
             double k=distance*2*Math.tan(Math.toRadians(fov()/2))/height;
@@ -162,7 +191,21 @@ public final class Strike extends PanelScreen {
     }
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy) {
         boolean fine=InputConstants.isKeyDown(mc.getWindow(),340);
-        distance=Math.clamp(distance*Math.exp(-dy*(fine?.035:.18)),.18,145);
+        double factor=Math.exp(-dy*(fine?.035:MAP_ENGINE.on()?.26:.18));
+        if(MAP_ENGINE.on() && ZOOM.on()) {
+            Vec3 anchor=pick(x,y);
+            if(anchor!=null) {
+                Vec3 from=eye(), forward=Vec3.directionFromRotation(pitch,yaw);
+                double depth=anchor.subtract(from).dot(forward);
+                if(depth>.05) {
+                    // Scale the camera-to-surface vector so the point stays under the cursor.
+                    distance=Math.clamp(depth*factor,.12,145);
+                    center=anchor.add(from.subtract(anchor).scale(distance/depth)).add(forward.scale(distance));
+                    return true;
+                }
+            }
+        }
+        distance=Math.clamp(distance*factor,.18,145);
         return true;
     }
     @Override public boolean keyPressed(KeyEvent e) {

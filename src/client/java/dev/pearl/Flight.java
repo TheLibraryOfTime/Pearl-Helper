@@ -71,7 +71,13 @@ final class Flight {
                 Config.SPRINT.on() && solve(p,target,Mode.SPRINT,false,true)!=null;
     }
     private static Shot solve(Player p,Vec3 target,Mode mode,boolean high,boolean ignoreBlocks) {
-        Vec3 start = origin(p), carry = inertia(p);
+        return solve(p,target,mode,high,ignoreBlocks,null);
+    }
+    static Shot solveV2(Player p,Vec3 target,Mode mode,Launch.Request request) {
+        return solve(p,target,mode,false,false,new Launch.Choice(request));
+    }
+    private static Shot solve(Player p,Vec3 target,Mode mode,boolean high,boolean ignoreBlocks,Launch.Choice choice) {
+        Vec3 start = choice==null?origin(p):Launch.start(p), carry = choice==null?inertia(p):Launch.carry(p);
         if (mode != Mode.CURRENT) {
             if (!p.onGround() || p.isInWater() || !p.level().noCollision(p,p.getBoundingBox().move(0,.42,0))) return null;
             carry = p.getDeltaMovement().multiply(1,0,1);
@@ -97,6 +103,10 @@ final class Flight {
                 if (!(f>0 && f<=1)) continue;
                 Vec3 aim = u.add(v.scale(f)).normalize().scale(SPEED);
                 if(ignoreBlocks) return new Shot(mode,aim,null);
+                if(choice!=null) {
+                    choice.test(p,mode,start,carry,aim,target);
+                    continue;
+                }
                 Path path = trace(p,start,aim.add(carry));
                 if (path.hit && path.end().distanceToSqr(target)<.0225) {
                     best = new Shot(mode,aim,path);
@@ -106,6 +116,6 @@ final class Flight {
             s+=ds;
             g+=dg;
         }
-        return best;
+        return choice==null?best:choice.selected;
     }
 }

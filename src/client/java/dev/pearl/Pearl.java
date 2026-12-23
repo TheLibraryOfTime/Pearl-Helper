@@ -32,9 +32,9 @@ public final class Pearl implements ClientModInitializer {
     static final Map<UUID,long[]> combat=new HashMap<>();
     static final Set<UUID> seen=new HashSet<>();
     static long lost=-1;
-    static boolean blocked;
+    static boolean blocked,risky;
     static String open="";
-    record Job(Vec3 point, long time, ThrownEnderpearl enemy, boolean jumped) {}
+    record Job(Vec3 point, long time, ThrownEnderpearl enemy, boolean jumped, Vec3 landing) {}
     static Job job;
     private KeyMapping settings,manager,fire,cancel,middle,interceptor,trajectory;
     private KeyMapping.Category category;
@@ -73,8 +73,9 @@ public final class Pearl implements ClientModInitializer {
         if (a[0].equals(".pearl")) {
             if (a.length==3 && a[1].equals("toggle") && Set.of("interceptor","trajectory").contains(a[2]))
                 toggle(a[2].equals("trajectory")?TRAJECTORY:INTERCEPT);
+            else if(a.length==2 && a[1].equals("debug")) toggle(DEBUG);
             else if (a.length==2 && Set.of("manager","settings","hud").contains(a[1])) open=a[1];
-            else chat(".pearl manager | settings | hud | toggle interceptor | toggle trajectory");
+            else chat(".pearl manager | settings | hud | debug | toggle interceptor | toggle trajectory");
             return true;
         }
         if (!Set.of(".add",".remove",".list",".clear").contains(a[0]) || a.length<2 ||
@@ -117,20 +118,26 @@ public final class Pearl implements ClientModInitializer {
                 (!FRIENDS.on() || !friends.contains(name(p))) && (!ONLY.on() || targets.contains(name(p))) &&
                 (!COMBAT.on() || fighting(p));
     }
-    static void clear() { target=null; shot=null; lost=-1; job=null; blocked=false; }
+    static void clear() { target=null; shot=null; lost=-1; job=null; blocked=risky=false; }
     static void lock(Vec3 point) { clear(); target=point; update(); }
     static void queue() {
         if(target==null) { Hud.note("No target locked",true); return; }
-        job=new Job(target,now()+DELAY.value,null,false);
+        job=new Job(target,now()+DELAY.value,null,false,null);
     }
-    static Flight.Shot plan(Vec3 point) {
-        Flight.Shot s=Flight.solve(me,point,Mode.CURRENT,HIGH.on());
-        if(s==null && JUMP.on()) s=Flight.solve(me,point,Mode.JUMP,HIGH.on());
-        if(s==null && SPRINT.on()) s=Flight.solve(me,point,Mode.SPRINT,HIGH.on());
-        return s;
+    static Flight.Shot plan(Vec3 point,boolean enemy,Vec3 landing,boolean jumped) {
+        boolean v2=(enemy?INTER_ENGINE:STRIKE_ENGINE).on();
+        if(!enemy) risky=false;
+        var request=new Launch.Request((enemy?IARC:ARC).value,enemy && FOLLOW.on()?landing:null,!enemy && GUARD.on());
+        for(Mode mode:Mode.values()) {
+            if(jumped && mode!=Mode.CURRENT || mode==Mode.JUMP && !JUMP.on() || mode==Mode.SPRINT && !SPRINT.on()) continue;
+            var s=v2?Flight.solveV2(me,point,mode,request):Flight.solve(me,point,mode,(enemy?IHIGH:HIGH).on());
+            if(s!=null) return s;
+        }
+        if(!enemy) risky=request.rejected;
+        return null;
     }
     static String mode(Flight.Shot s) {
-        if(s==null) return blocked?"Path blocked":"Out of range";
+        if(s==null) return risky?"High spread":blocked?"Path blocked":"Out of range";
         return switch(s.mode()) {
             case CURRENT -> !me.onGround()?"Airborne":me.getKnownMovement().horizontalDistance()>.02?"Moving":"Standing";
             case JUMP -> "Jump throw";
@@ -140,15 +147,15 @@ public final class Pearl implements ClientModInitializer {
     static void update() {
         if(target==null) return;
         Flight.Shot old=shot;
-        shot=plan(target);
-        blocked=shot==null && Flight.reachable(me,target);
+        shot=plan(target,false,null,false);
+        blocked=shot==null && (risky || Flight.reachable(me,target));
         if(old!=null && (shot==null || shot.mode().ordinal()>old.mode().ordinal())) {
             String type=switch(old.mode()) {
                 case CURRENT -> "standing";
                 case JUMP -> "jump";
                 case SPRINT -> "sprint jump";
             };
-            Hud.note(blocked?"Path blocked":"You left "+type+" throw range",true);
+            Hud.note(blocked?mode(null):"You left "+type+" throw range",true);
         }
         if(shot!=null && lost>=0) Hud.note("Back in range",false);
         if(shot!=null || blocked || !EXPIRE.on() || job!=null && job.jumped) lost=-1;
@@ -159,7 +166,8 @@ public final class Pearl implements ClientModInitializer {
     }
     private void tick(Minecraft client) {
         if(me!=client.player || client.level==null || me!=null && !me.isAlive()) {
-            clear(); combat.clear(); paths.clear(); seen.clear(); hand=null;
+            clear(); combat.clear(); paths.clear(); seen.clear(); hand=null; Diagnostics.reset();
+            Launch.reset();
             me=client.player;
         }
         if(me==null || client.level==null || !me.isAlive()) return;
@@ -173,22 +181,25 @@ public final class Pearl implements ClientModInitializer {
         if(interceptor.consumeClick()) toggle(INTERCEPT);
         if(trajectory.consumeClick()) toggle(TRAJECTORY);
         update();
-        hand=TRAJECTORY.on() && me.isHolding(Items.ENDER_PEARL)
+        hand=!LINE_ENGINE.on() && TRAJECTORY.on() && me.isHolding(Items.ENDER_PEARL)
                 ? Flight.trace(me,Flight.origin(me),me.getLookAngle().scale(1.5).add(Flight.inertia(me))) : null;
         paths.clear();
         if(me.tickCount%100==0) combat.values().removeIf(t->Math.max(t[0],t[1])<now()-60000);
-        if(INTERCEPT.on() || ENEMY_PATH.on() || FLYING.on()) {
+        if(INTERCEPT.on() || ENEMY_PATH.on() || FLYING.on() || DEBUG.on()) {
             Set<UUID> active=new HashSet<>();
             for(var entity:client.level.entitiesForRendering()) {
                 if(!(entity instanceof ThrownEnderpearl pearl) || !(pearl.getOwner() instanceof Player owner)) continue;
                 active.add(pearl.getUUID());
-                boolean react=seen.add(pearl.getUUID()) && job==null && allowed(owner);
+                boolean fresh=seen.add(pearl.getUUID());
+                boolean react=fresh && job==null && allowed(owner);
                 boolean draw=owner==me?FLYING.on():ENEMY_PATH.on();
-                if(!react && !draw) continue;
+                if(!react && !draw && !DEBUG.on()) continue;
                 var path=Flight.trace(owner,pearl.position(),pearl.getDeltaMovement());
-                if(draw) paths.put(pearl.getId(),path);
-                if(react && path.hit() && me.position().distanceTo(path.end())>=MIN.value && plan(path.end())!=null)
-                    job=new Job(path.end(),now()+REACTION.value,pearl,false);
+                if(draw || DEBUG.on()) paths.put(pearl.getId(),path);
+                if(DEBUG.on()) Diagnostics.observe(owner,path,fresh);
+                if(react && path.hit() && me.position().distanceTo(path.end())>=MIN.value &&
+                        plan(path.end(),true,path.landing(),false)!=null)
+                    job=new Job(path.end(),now()+REACTION.value,pearl,false,path.landing());
             }
             seen.retainAll(active);
         }
@@ -207,14 +218,21 @@ public final class Pearl implements ClientModInitializer {
             if(slot==9) { Hud.note("No pearl in hotbar",true); return; }
         }
         if(me.getCooldowns().isOnCooldown(off?me.getOffhandItem():inv.getItem(slot))) { Hud.note("Pearl on cooldown",true); return; }
-        var s=pending.jumped?Flight.solve(me,pending.point,Mode.CURRENT,HIGH.on()):plan(pending.point);
-        if(s==null) { Hud.note("No clear trajectory",true); return; }
+        Vec3 point=pending.point, landing=pending.landing;
+        if(pending.enemy!=null && INTER_ENGINE.on() && TRACK.on() && !pending.enemy.isRemoved()) {
+            var e=pending.enemy;
+            var latest=Flight.trace(e.getOwner(),e.position(),e.getDeltaMovement());
+            if(!latest.hit() || me.position().distanceTo(latest.end())<MIN.value) return;
+            point=latest.end(); landing=latest.landing();
+        }
+        var s=plan(point,pending.enemy!=null,landing,pending.jumped);
+        if(s==null) { Hud.note(pending.enemy==null && risky?"High spread":"No viable trajectory",true); return; }
         if(s.mode()!=Mode.CURRENT) {
             boolean sprint=me.isSprinting();
             if(s.mode()==Mode.SPRINT) me.setSprinting(true);
             me.jumpFromGround();
             if(!sprint && s.mode()==Mode.SPRINT) me.setSprinting(false);
-            job=new Job(pending.point,now(),pending.enemy,true);
+            job=new Job(point,now(),pending.enemy,true,landing);
             return;
         }
         float yaw=me.getYRot(),pitch=me.getXRot();
@@ -233,6 +251,7 @@ public final class Pearl implements ClientModInitializer {
                 ((GameMode)mc.gameMode).pearl$sync();
             }
         }
+        if(used && DEBUG.on()) Diagnostics.thrown(s,point,pending.enemy!=null);
         if(used && pending.enemy==null && RESET.on()) clear();
         Hud.note(!used?"Throw rejected":pending.enemy==null?"Pearl thrown":"Intercept thrown",!used);
     }
