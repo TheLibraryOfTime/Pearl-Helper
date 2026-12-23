@@ -16,6 +16,7 @@ abstract class Orbit {
     private void pearl$orbit(CallbackInfo ci) {
         if(Minecraft.getInstance().screen instanceof Strike s) {
             detached=true;
+            s.updateFlight();
             setRotation(s.yaw,s.pitch);
             setPosition(s.eye());
         }

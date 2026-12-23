@@ -24,7 +24,6 @@ final class Flight {
                     (float)Math.toDegrees(Math.atan2(-aim.y,aim.horizontalDistance())));
         }
     }
-    static Vec3 origin(Player p) { return p.getEyePosition().add(0,-.1,0); }
     static Vec3 inertia(Player p) {
         // ServerPlayer uses the displacement sent with the last movement packet,
         // not the velocity left over after friction at the end of the client tick.
@@ -64,22 +63,14 @@ final class Flight {
 
     // At fractional tick t, displacement = S(t)*(aim + inherited velocity) - G(t)*up.
     // S and G are linear within each tick. Solve |aim|² = SPEED² for both arcs.
-    static Shot solve(Player p, Vec3 target, Mode mode, boolean high) {
-        return solve(p,target,mode,high,false);
-    }
     static boolean reachable(Player p,Vec3 target) {
-        return solve(p,target,Mode.CURRENT,false,true)!=null ||
-                Config.JUMP.on() && solve(p,target,Mode.JUMP,false,true)!=null ||
-                Config.SPRINT.on() && solve(p,target,Mode.SPRINT,false,true)!=null;
+        return solve(p,target,Mode.CURRENT,null)!=null ||
+                Config.JUMP.on() && solve(p,target,Mode.JUMP,null)!=null ||
+                Config.SPRINT.on() && solve(p,target,Mode.SPRINT,null)!=null;
     }
-    private static Shot solve(Player p,Vec3 target,Mode mode,boolean high,boolean ignoreBlocks) {
-        return solve(p,target,mode,high,ignoreBlocks,null);
-    }
-    static Shot solveV2(Player p,Vec3 target,Mode mode,Launch.Request request) {
-        return solve(p,target,mode,false,false,new Launch.Choice(request));
-    }
-    private static Shot solve(Player p,Vec3 target,Mode mode,boolean high,boolean ignoreBlocks,Launch.Choice choice) {
-        Vec3 start = choice==null?origin(p):Launch.start(p), carry = choice==null?inertia(p):Launch.carry(p);
+    static Shot solve(Player p,Vec3 target,Mode mode,Launch.Request request) {
+        Launch.Choice choice=request==null?null:new Launch.Choice(request);
+        Vec3 start=Launch.start(p), carry=Launch.carry(p);
         if (mode != Mode.CURRENT) {
             if (!p.onGround() || p.isInWater() || !p.level().noCollision(p,p.getBoundingBox().move(0,.42,0))) return null;
             carry = p.getDeltaMovement().multiply(1,0,1);
@@ -90,9 +81,7 @@ final class Flight {
         }
         Vec3 delta = target.subtract(start);
         double s=0, g=0, ds=1, dg=0;
-        Shot best = null;
-        int ticks=choice!=null && choice.request.refine || ignoreBlocks && Config.STRIKE_ENGINE.v3()?Envelope.TICKS:180;
-        for (int i=0;i<ticks;i++) {
+        for (int i=0;i<Envelope.TICKS;i++) {
             ds *= DRAG;
             dg = (dg+.03)*DRAG;
             Vec3 u = delta.add(0,g,0).subtract(carry.scale(s));
@@ -105,20 +94,12 @@ final class Flight {
                 double f = Math.abs(a)<1e-12 ? -c/(2*b) : (-b+sign*Math.sqrt(disc))/a;
                 if (!(f>0 && f<=1)) continue;
                 Vec3 aim = u.add(v.scale(f)).normalize().scale(SPEED);
-                if(ignoreBlocks) return new Shot(mode,aim,null);
-                if(choice!=null) {
-                    choice.test(p,mode,start,carry,aim,target);
-                    continue;
-                }
-                Path path = trace(p,start,aim.add(carry));
-                if (path.hit && path.end().distanceToSqr(target)<.0225) {
-                    best = new Shot(mode,aim,path);
-                    if (!high) return best;
-                }
+                if(choice==null) return new Shot(mode,aim,null);
+                choice.test(p,mode,start,carry,aim,target);
             }
             s+=ds;
             g+=dg;
         }
-        return choice==null?best:choice.selected;
+        return choice==null?null:choice.selected;
     }
 }

@@ -66,12 +66,15 @@ public final class Hud {
         g.fill(x,y,x+1,y+1,c);
     }
     static void path(GuiGraphics g,Flight.Path path,int c) {
+        path(g,path,c,null);
+    }
+    private static void path(GuiGraphics g,Flight.Path path,int c,Vec3 from) {
         if(path==null) return;
-        if(LINE_ENGINE.on()) { solid(g,path,c,null); return; }
-        Pt prev=null;
+        Pt prev=from==null?null:project(g,from);
         int i=0;
         for(Vec3 v:path.points()) {
             Pt pt=project(g,v);
+            if(STYLE.value==0 && pt!=null && prev!=null && Math.abs(pt.x-prev.x)+Math.abs(pt.y-prev.y)<.65) continue;
             int tone=switch(STYLE.value) {
                 case 3 -> (i+12-now()/70%12)%12<3?WHITE:c;
                 case 4 -> net.minecraft.util.ARGB.srgbLerp((float)i/path.points().size(),WHITE,c);
@@ -81,17 +84,9 @@ public final class Hud {
             else if(STYLE.value!=1 || i%2==0) line(g,prev,pt,tone,SIZE.value);
             prev=pt; i++;
         }
-        if(path.hit()) marker(g,path.end(),c,MARK.value);
-    }
-    private static void solid(GuiGraphics g,Flight.Path path,int c,Vec3 from) {
-        Pt previous=from==null?null:project(g,from);
-        for(Vec3 v:path.points()) {
-            Pt pt=project(g,v);
-            if(pt!=null && previous!=null && Math.abs(pt.x-previous.x)+Math.abs(pt.y-previous.y)<.65) continue;
-            line(g,previous,pt,c,SIZE.value);
-            previous=pt;
-        }
-        if(path.hit() && DOT.on()) {
+        if(!path.hit()) return;
+        if(MARK.value!=5) marker(g,path.end(),c,MARK.value);
+        else {
             Pt pt=project(g,path.end());
             if(pt==null) return;
             int x=Math.round(pt.x),y=Math.round(pt.y);
@@ -104,15 +99,15 @@ public final class Hud {
         boolean comparing=Diagnostics.comparing();
         if(comparing) Diagnostics.reference(g);
         if(TRAJECTORY.on() && me.isHolding(net.minecraft.world.item.Items.ENDER_PEARL)
-                && !(LINE_ENGINE.v3() && (comparing || target!=null && ROUTE.on()))) {
+                && !comparing && !(target!=null && ROUTE.on())) {
             // Mouse look updates between game ticks. Trace from the interpolated eye each frame.
             Vec3 start=me.getEyePosition(partial).add(0,-.1,0);
             Vec3 velocity=Launch.direction(me.getYRot(),me.getXRot()).add(Launch.carry(me));
-            solid(g,Flight.trace(me,start,velocity),colors[COLOR.value],null);
+            path(g,Flight.trace(me,start,velocity),colors[COLOR.value],null);
         }
         paths.forEach((id,p)->{
             if(mc.level.getEntity(id) instanceof net.minecraft.world.entity.projectile.Projectile e)
-                solid(g,p,e.getOwner()==me?(comparing?GOLD:colors[COLOR.value]):RED,e.getPosition(partial));
+                path(g,p,e.getOwner()==me?(comparing?GOLD:colors[COLOR.value]):RED,e.getPosition(partial));
         });
     }
     static int x(GuiGraphics g,Config c,int w) { return (g.guiWidth()-w)*c.value/100; }
@@ -134,12 +129,7 @@ public final class Hud {
     public static void draw(GuiGraphics g,boolean editor) {
         if(me==null || mc.level==null) return;
         if(!editor) {
-            if(LINE_ENGINE.on()) live(g);
-            else {
-                path(g,hand,colors[COLOR.value]);
-                paths.forEach((id,p)->path(g,p,mc.level.getEntity(id) instanceof net.minecraft.world.entity.projectile.Projectile e &&
-                        e.getOwner()==me?colors[COLOR.value]:RED));
-            }
+            live(g);
             if(target!=null) {
                 if(ROUTE.on() && shot!=null && !Diagnostics.comparing()) path(g,shot.path(),MINT);
                 marker(g,target,shot==null?RED:MINT,1);

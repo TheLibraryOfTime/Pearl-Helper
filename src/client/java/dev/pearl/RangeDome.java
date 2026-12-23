@@ -106,10 +106,10 @@ final class RangeDome {
         }
     }
     void draw(GuiGraphics g) {
-        Vec3 motion=Config.STRIKE_ENGINE.on()?Launch.carry(me):Flight.inertia(me);
+        Vec3 motion=Launch.carry(me);
         double eye=me.getEyeHeight()-.1;
-        boolean changed=previous==null || motion.distanceToSqr(previous)>1e-6 || eye!=height || terrain!=Config.MAP_ENGINE.v3();
-        terrain=Config.MAP_ENGINE.v3();
+        boolean changed=previous==null || motion.distanceToSqr(previous)>1e-6 || eye!=height || terrain!=Config.TERRAIN.on();
+        terrain=Config.TERRAIN.on();
         if(changed) rebuild(motion,eye);
         if(terrain && (changed || anchor==null || anchor.distanceToSqr(me.position())>.0001 || me.tickCount>=refresh))
             extend(motion,eye);

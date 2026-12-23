@@ -27,7 +27,6 @@ public final class Pearl implements ClientModInitializer {
     static LocalPlayer me;
     static Vec3 target;
     static Flight.Shot shot;
-    static Flight.Path hand;
     static final Map<Integer,Flight.Path> paths=new HashMap<>();
     static final Map<UUID,long[]> combat=new HashMap<>();
     static final Set<UUID> seen=new HashSet<>();
@@ -125,13 +124,11 @@ public final class Pearl implements ClientModInitializer {
         job=new Job(target,now()+DELAY.value,null,false,null);
     }
     static Flight.Shot plan(Vec3 point,boolean enemy,Vec3 landing,boolean jumped) {
-        boolean v2=(enemy?INTER_ENGINE:STRIKE_ENGINE).on();
         if(!enemy) risky=false;
-        var request=new Launch.Request((enemy?IARC:ARC).value,enemy && FOLLOW.on()?landing:null,!enemy && GUARD.on(),
-                (enemy?INTER_ENGINE:STRIKE_ENGINE).v3());
+        var request=new Launch.Request((enemy?IARC:ARC).value,enemy && FOLLOW.on()?landing:null,!enemy && GUARD.on());
         for(Mode mode:Mode.values()) {
             if(jumped && mode!=Mode.CURRENT || mode==Mode.JUMP && !JUMP.on() || mode==Mode.SPRINT && !SPRINT.on()) continue;
-            var s=v2?Flight.solveV2(me,point,mode,request):Flight.solve(me,point,mode,(enemy?IHIGH:HIGH).on());
+            var s=Flight.solve(me,point,mode,request);
             if(s!=null) return s;
         }
         if(!enemy) risky=request.rejected;
@@ -167,7 +164,7 @@ public final class Pearl implements ClientModInitializer {
     }
     private void tick(Minecraft client) {
         if(me!=client.player || client.level==null || me!=null && !me.isAlive()) {
-            clear(); combat.clear(); paths.clear(); seen.clear(); hand=null; Diagnostics.reset();
+            clear(); combat.clear(); paths.clear(); seen.clear(); Diagnostics.reset();
             Launch.reset();
             me=client.player;
         }
@@ -182,8 +179,6 @@ public final class Pearl implements ClientModInitializer {
         if(interceptor.consumeClick()) toggle(INTERCEPT);
         if(trajectory.consumeClick()) toggle(TRAJECTORY);
         update();
-        hand=!LINE_ENGINE.on() && TRAJECTORY.on() && me.isHolding(Items.ENDER_PEARL)
-                ? Flight.trace(me,Flight.origin(me),me.getLookAngle().scale(1.5).add(Flight.inertia(me))) : null;
         paths.clear();
         if(me.tickCount%100==0) combat.values().removeIf(t->Math.max(t[0],t[1])<now()-60000);
         if(INTERCEPT.on() || ENEMY_PATH.on() || FLYING.on() || DEBUG.on()) {
@@ -219,14 +214,14 @@ public final class Pearl implements ClientModInitializer {
         }
         if(me.getCooldowns().isOnCooldown(off?me.getOffhandItem():inv.getItem(slot))) { Hud.note("Pearl on cooldown",true); return; }
         Vec3 point=pending.point, landing=pending.landing;
-        if(pending.enemy!=null && INTER_ENGINE.on() && TRACK.on() && !pending.enemy.isRemoved()) {
+        if(pending.enemy!=null && TRACK.on() && !pending.enemy.isRemoved()) {
             var e=pending.enemy;
             var latest=Flight.trace(e.getOwner(),e.position(),e.getDeltaMovement());
             if(!latest.hit() || me.position().distanceTo(latest.end())<MIN.value) return;
             point=latest.end(); landing=latest.landing();
         }
         // update() solved this same point with this tick's sent movement, immediately before execute().
-        var s=STRIKE_ENGINE.v3() && pending.enemy==null && !pending.jumped && point.equals(target)
+        var s=pending.enemy==null && !pending.jumped && point.equals(target)
                 ?shot:plan(point,pending.enemy!=null,landing,pending.jumped);
         if(s==null) { Hud.note(pending.enemy==null && risky?"High spread":"No viable trajectory",true); return; }
         if(s.mode()!=Mode.CURRENT) {

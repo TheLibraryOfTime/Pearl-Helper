@@ -29,15 +29,14 @@ public final class Diagnostics {
     }
     static void begin(Flight.Shot s,Vec3 point,boolean enemy) {
         reset();
-        if(!DEBUG.on() && !LINE_ENGINE.v3()) return;
+        if(!DEBUG.on() && !COMPARE.on()) return;
         fired=now();
         plan=s;
-        carry=(enemy?INTER_ENGINE:STRIKE_ENGINE).on()?Launch.carry(me):Flight.inertia(me);
+        carry=Launch.carry(me);
         sending=true;
         requested=point;
         expected=s.path().landing();
-        last=fmt("%s %s  yaw %.2f  pitch %.2f",enemy?"Intercept":"Strike",
-                (enemy?INTER_ENGINE:STRIKE_ENGINE).text(),s.yaw(),s.pitch());
+        last=fmt("%s  yaw %.2f  pitch %.2f",enemy?"Intercept":"Strike",s.yaw(),s.pitch());
     }
     public static void sent(ServerboundUseItemPacket packet) {
         if(!sending || plan==null) return;
@@ -63,7 +62,7 @@ public final class Diagnostics {
         if(path.hit()) spawnImpact=path.end();
     }
     static boolean comparing() {
-        return LINE_ENGINE.v3() && plan!=null && received==null && now()-fired<10000 &&
+        return COMPARE.on() && plan!=null && received==null && now()-fired<10000 &&
                 (pearlId==-1?now()-fired<1500:mc.level.getEntity(pearlId)!=null);
     }
     static void reference(GuiGraphics g) {
@@ -81,7 +80,7 @@ public final class Diagnostics {
     static void draw(GuiGraphics g,boolean map) {
         if(!DEBUG.on()) return;
         var rows=new ArrayList<String>();
-        rows.add("DEBUG   Strike "+STRIKE_ENGINE.text()+"   Intercept "+INTER_ENGINE.text());
+        rows.add("DEBUG   Pearl Helper");
         rows.add("Motion   "+xyz(Launch.carry(me)));
         if(target!=null) rows.add("Target    "+xyz(target));
         if(shot!=null) rows.add("Landing  "+xyz(shot.path().landing())+"   "+(shot.path().points().size()-1)+"t");

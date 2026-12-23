@@ -19,6 +19,8 @@ public final class Strike extends PanelScreen {
     public float yaw,pitch;
     private Vec3 center;
     private double distance;
+    private final CameraFlight flight=new CameraFlight();
+    private boolean flying;
     private final RangeDome dome=new RangeDome();
     private String safety="";
     private int risk;
@@ -26,10 +28,53 @@ public final class Strike extends PanelScreen {
     private final java.util.List<Vec3> samples=new java.util.ArrayList<>();
     Strike() { super("Pearl Strike"); reset(); }
     private void reset() {
+        flying=false;
         center=me.position(); distance=50; pitch=56; yaw=me.getYRot();
+        constrain(me.getEyePosition());
     }
     public Vec3 eye() { return center.subtract(Vec3.directionFromRotation(pitch,yaw).scale(distance)); }
-    public float fov() { return MAP_ENGINE.on()?54:(float)Math.min(54,54*distance/3); }
+    public float fov() { return 54; }
+    private void constrain(Vec3 from) {
+        Vec3 desired=eye();
+        Vec3 actual=CameraFlight.move(from,desired.subtract(from),false);
+        if(actual.distanceToSqr(desired)>1e-10) {
+            distance=Math.max(.12,actual.distanceTo(center));
+            center=actual.add(Vec3.directionFromRotation(pitch,yaw).scale(distance));
+        }
+    }
+    private void translate(Vec3 delta) {
+        if(delta.lengthSqr()<1e-12) return;
+        Vec3 start=eye();
+        Vec3 next=CameraFlight.move(start,delta,true);
+        Vec3 offset=next.subtract(me.position());
+        double limit=Math.max(radius()+50,start.subtract(me.position()).horizontalDistance());
+        if(offset.horizontalDistance()<=limit && next.y>=mc.level.getMinY()+.1 &&
+                next.y<=mc.level.getMaxY()+160) center=center.add(next.subtract(start));
+    }
+    public void updateFlight() {
+        if(me==null || mc.level==null || me!=mc.player) return;
+        Vec3 movement=flight.input(yaw,pitch);
+        if(movement.lengthSqr()>1e-12) {
+            translate(movement);
+            flying=true;
+        } else if(flying) {
+            // After flying, orbit around the surface now in view, keeping the eye fixed.
+            Vec3 from=eye(),forward=Vec3.directionFromRotation(pitch,yaw);
+            var hit=mc.level.clip(new ClipContext(from,from.add(forward.scale(145)),
+                    ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,me));
+            if(hit.getType()==HitResult.Type.BLOCK) {
+                distance=Math.max(.12,hit.getLocation().distanceTo(from));
+                center=from.add(forward.scale(distance));
+            }
+            flying=false;
+        }
+    }
+    private void angle(float nextPitch,float nextYaw) {
+        Vec3 from=eye();
+        pitch=nextPitch;
+        yaw=nextYaw;
+        constrain(from);
+    }
     public boolean show(Player p) { return p==me || LIVE.on() && insideMap(p.position()); }
     private Vec3 landing() { return shot==null?target:shot.path().landing(); }
     public void addPreview(LevelRenderState state) {
@@ -57,17 +102,17 @@ public final class Strike extends PanelScreen {
                 .fma((float)((width*.5-x)*scale),camera.leftVector())
                 .fma((float)((height*.5-y)*scale),camera.upVector()).normalize();
         var from=camera.position();
-        var hit=mc.level.clip(new ClipContext(from,from.add(new Vec3(dir).scale(MAP_ENGINE.v3()?650:350)),
+        var hit=mc.level.clip(new ClipContext(from,from.add(new Vec3(dir).scale(650)),
                 ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,me));
         if(hit.getType()==HitResult.Type.MISS) return null;
         if(!insideMap(hit.getLocation())) return null;
         return hit.getLocation();
     }
-    private int radius() { return MAP_ENGINE.v3() && DOME.on()?Math.max(160,RADIUS.value):RADIUS.value; }
+    private int radius() { return DOME.on()?Math.max(160,RADIUS.value):RADIUS.value; }
     private boolean insideMap(Vec3 point) {
         Vec3 delta=point.subtract(me.position());
-        return MAP_ENGINE.v3()?delta.horizontalDistance()<=radius() && point.y>=mc.level.getMinY()
-                && point.y<=mc.level.getMaxY()+1:delta.length()<=RADIUS.value;
+        return delta.horizontalDistance()<=radius() && point.y>=mc.level.getMinY()
+                && point.y<=mc.level.getMaxY()+1;
     }
     private void preview(GuiGraphics g) {
         if(target==null) return;
@@ -135,8 +180,8 @@ public final class Strike extends PanelScreen {
         option(g,12,top+81,"Throw type",REQUIRED);
         option(g,12,top+101,"Spread",SPREAD);
         option(g,12,top+121,"Range dome",DOME);
-        button(g,12,top+150,22,"Top",false,()->pitch=89.99f);
-        button(g,37,top+150,20,"Iso",false,()->{pitch=35.264f;yaw=45;});
+        button(g,12,top+150,22,"Top",false,()->angle(89.99f,yaw));
+        button(g,37,top+150,20,"Iso",false,()->angle(35.264f,45));
         button(g,60,top+150,25,MODEL.text(),false,()->MODEL.change(1));
         int l=width-113;
         panel(g,l,top,107,176,PANEL);
@@ -156,13 +201,20 @@ public final class Strike extends PanelScreen {
             button(g,l+6,top+150,95,MODE.value==2?"Lock target":"Throw",shot!=null,this::confirm);
         }
         panel(g,6,height-23,width-12,18,PANEL);
-        String controls="RMB  Orbit   /   MMB  Pan   /   Wheel  Zoom   /   F  Focus";
+        String controls=width<530?"WASD Fly   Ctrl Fast   RMB Orbit   MMB Pan   F Focus":
+                "WASD Fly   Space / Shift Up / Down   Ctrl Fast   RMB Orbit   MMB Pan   F Focus";
         text(g,controls,14,height-18,GREY);
-        if(point!=null && width>500) text(g,fmt("%.2f   %.2f   %.2f",point.x,point.y,point.z),width-156,height-18,WHITE);
+        if(point!=null && width>620) text(g,fmt("%.2f   %.2f   %.2f",point.x,point.y,point.z),width-156,height-18,WHITE);
         Diagnostics.draw(g,true);
         alerts(g,false);
     }
-    private void focus() { if(target!=null) { center=target; distance=Math.min(distance,9); } }
+    private void focus() {
+        if(target==null) return;
+        Vec3 from=eye();
+        center=target;
+        distance=Math.min(distance,9);
+        constrain(from);
+    }
     private void confirm() {
         if(target==null) return;
         if(MODE.value!=2) {
@@ -184,35 +236,37 @@ public final class Strike extends PanelScreen {
     }
     @Override public boolean mouseDragged(MouseButtonEvent e,double dx,double dy) {
         if(e.button()==1) {
-            float speed=MAP_ENGINE.on()?SENS.value*.0065f:.38f;
-            yaw-=dx*speed;
-            pitch=Math.clamp(pitch+(float)dy*speed,-89.99f,89.99f);
+            float speed=SENS.value*.0065f;
+            angle(Math.clamp(pitch+(float)dy*speed,-89.99f,89.99f),yaw-(float)dx*speed);
         } else if(e.button()==2) {
             var camera=mc.gameRenderer.getMainCamera();
             double k=distance*2*Math.tan(Math.toRadians(fov()/2))/height;
             Vec3 next=center.add(new Vec3(new Vector3f(camera.leftVector())).scale(dx*k))
                     .add(new Vec3(new Vector3f(camera.upVector())).scale(dy*k));
-            if(insideMap(next)) center=next;
+            translate(next.subtract(center));
         }
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy) {
         boolean fine=InputConstants.isKeyDown(mc.getWindow(),340);
-        double factor=Math.exp(-dy*(fine?.035:MAP_ENGINE.on()?.26:.18));
-        if(MAP_ENGINE.on() && ZOOM.on()) {
+        double factor=Math.exp(-dy*(fine?.035:.26));
+        Vec3 from=eye();
+        if(ZOOM.on()) {
             Vec3 anchor=pick(x,y);
             if(anchor!=null) {
-                Vec3 from=eye(), forward=Vec3.directionFromRotation(pitch,yaw);
+                Vec3 forward=Vec3.directionFromRotation(pitch,yaw);
                 double depth=anchor.subtract(from).dot(forward);
                 if(depth>.05) {
                     // Scale the camera-to-surface vector so the point stays under the cursor.
                     distance=Math.clamp(depth*factor,.12,145);
                     center=anchor.add(from.subtract(anchor).scale(distance/depth)).add(forward.scale(distance));
+                    constrain(from);
                     return true;
                 }
             }
         }
         distance=Math.clamp(distance*factor,.18,145);
+        constrain(from);
         return true;
     }
     @Override public boolean keyPressed(KeyEvent e) {

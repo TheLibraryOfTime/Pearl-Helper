@@ -6,7 +6,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import static dev.pearl.Flight.*;
 
-/** V2: position transmitted by vanilla and scatter around each feasible angle. */
+/** Position transmitted by vanilla and scatter around each feasible angle. */
 public final class Launch {
     private static Vec3 sent=Vec3.ZERO, motion=Vec3.ZERO;
     private static int tick;
@@ -42,10 +42,10 @@ public final class Launch {
     static final class Request {
         final int arc;
         final Vec3 landing;
-        final boolean guard,refine;
+        final boolean guard;
         boolean rejected;
-        Request(int arc,Vec3 landing,boolean guard,boolean refine) {
-            this.arc=arc; this.landing=landing; this.guard=guard; this.refine=refine;
+        Request(int arc,Vec3 landing,boolean guard) {
+            this.arc=arc; this.landing=landing; this.guard=guard;
         }
     }
     static final class Choice {
@@ -59,7 +59,7 @@ public final class Launch {
             float pitch=(float)Math.toDegrees(Math.atan2(-aim.y,aim.horizontalDistance()));
             Vec3 direction=direction(yaw,pitch);
             float sendYaw=yaw,sendPitch=pitch;
-            if(request.refine) {
+            {
                 // Vanilla indexes a 65536-entry sine table. The analytical angle can
                 // truncate into the neighbouring cell, especially for negative yaw.
                 double error=direction.distanceToSqr(aim);
@@ -73,7 +73,7 @@ public final class Launch {
             }
             Vec3 velocity=direction.add(carry);
             Path path=trace(p,start,velocity);
-            if(request.refine && (!path.hit() || path.end().distanceToSqr(target)>.0225) &&
+            if((!path.hit() || path.end().distanceToSqr(target)>.0225) &&
                     (sendYaw!=yaw || sendPitch!=pitch)) {
                 sendYaw=yaw; sendPitch=pitch;
                 velocity=direction(yaw,pitch).add(carry);
