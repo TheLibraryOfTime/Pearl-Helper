@@ -22,6 +22,9 @@ import static dev.pearl.Config.*;
 import static dev.pearl.Flight.Mode;
 
 public final class Pearl implements ClientModInitializer {
+    static final String RELEASE=net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("pearlhelper")
+            .orElseThrow().getMetadata().getVersion().getFriendlyString();
+    static final Map<String,KeyMapping> binds=new LinkedHashMap<>();
     static final Logger LOG=LoggerFactory.getLogger("Pearl Helper");
     static final Minecraft mc=Minecraft.getInstance();
     static LocalPlayer me;
@@ -47,7 +50,11 @@ public final class Pearl implements ClientModInitializer {
         settings=key("settings",344); manager=key("manager",80); fire=key("throw",86); cancel=key("cancel",88);
         interceptor=key("interceptor",-1); trajectory=key("trajectory",-1);
         middle=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.pearlhelper.friend",InputConstants.Type.MOUSE,2,category));
-        ClientSendMessageEvents.ALLOW_CHAT.register(message->!command(message));
+        binds.put("menu",settings); binds.put("strike",manager); binds.put("throw",fire); binds.put("cancel",cancel);
+        binds.put("camera",key("camera",67)); binds.put("interceptor",interceptor); binds.put("trajectory",trajectory);
+        binds.put("throwassist",key("throwassist",-1)); binds.put("friend",middle); binds.put("debug",key("debug",-1));
+        binds.put("landingesp",key("landingesp",-1)); binds.put("hud",key("hud",-1));
+        ClientSendMessageEvents.ALLOW_CHAT.register(message->!Commands.handle(message));
         ClientTickEvents.START_CLIENT_TICK.register(client->{
             if(client.player==null || client.screen!=null) return;
             if(manager.consumeClick()) {
@@ -57,7 +64,7 @@ public final class Pearl implements ClientModInitializer {
             if(middle.consumeClick() && MCF.on() && client.hitResult instanceof EntityHitResult hit
                     && hit.getEntity() instanceof Player p && p!=client.player) {
                 if(middle.same(client.options.keyPickItem)) client.options.keyPickItem.consumeClick();
-                command((friends.contains(name(p))?".remove":".add")+" friend "+name(p));
+                legacy((friends.contains(name(p))?".remove":".add")+" friend "+name(p));
             }
         });
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
@@ -66,7 +73,7 @@ public final class Pearl implements ClientModInitializer {
     static String name(Player p) { return p.getGameProfile().name().toLowerCase(Locale.ROOT); }
     static void chat(String s) { mc.gui.getChat().addMessage(Component.literal("§bPearl §8› §f"+s)); }
     static void toggle(Config c) { c.change(1); Config.save(); Hud.note(c.label+" : "+c.text(),false); }
-    private boolean command(String message) {
+    static boolean legacy(String message) {
         String[] a=message.strip().toLowerCase(Locale.ROOT).split("\\s+");
         if (a.length==0) return false;
         if (a[0].equals(".pearl")) {
@@ -170,6 +177,11 @@ public final class Pearl implements ClientModInitializer {
         }
         if(me==null || client.level==null || !me.isAlive()) return;
         if(settings.consumeClick()) open="settings";
+        if(binds.get("hud").consumeClick()) open="hud";
+        if(binds.get("throwassist").consumeClick()) toggle(ASSIST);
+        if(binds.get("debug").consumeClick()) toggle(DEBUG);
+        if(binds.get("landingesp").consumeClick()) toggle(ESP);
+        while(binds.get("camera").consumeClick()) { /* in-game C has no action */ }
         if(!open.isEmpty()) {
             client.setScreen(open.equals("manager")?new Strike():new Settings(open.equals("hud")));
             open="";
@@ -180,6 +192,7 @@ public final class Pearl implements ClientModInitializer {
         if(trajectory.consumeClick()) toggle(TRAJECTORY);
         update();
         paths.clear();
+        Projectiles.tick();
         if(me.tickCount%100==0) combat.values().removeIf(t->Math.max(t[0],t[1])<now()-60000);
         if(INTERCEPT.on() || ENEMY_PATH.on() || FLYING.on() || DEBUG.on()) {
             Set<UUID> active=new HashSet<>();

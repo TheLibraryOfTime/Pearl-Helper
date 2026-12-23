@@ -13,7 +13,7 @@ import java.util.List;
 final class Flight {
     static final double DRAG = .99f, SPEED = 1.5;
     enum Mode { CURRENT, JUMP, SPRINT }
-    record Path(List<Vec3> points, boolean hit) {
+    record Path(List<Vec3> points, boolean hit,BlockHitResult block) {
         Vec3 end() { return points.getLast(); }
         // ThrownEnderpearl.onHit teleports to oldPosition(), before the last move.
         Vec3 landing() { return hit ? points.get(points.size()-2) : end(); }
@@ -32,33 +32,42 @@ final class Flight {
         return p.onGround() ? new Vec3(v.x,0,v.z) : v;
     }
 
+    record Physics(double gravity,double air,double water,boolean after) {}
+    static final Physics PEARL=new Physics(.03,DRAG,.8f,false);
     static Path trace(Entity owner, Vec3 pos, Vec3 velocity) {
+        return trace(owner,pos,velocity,PEARL,Envelope.TICKS,null);
+    }
+    static Path trace(Entity owner, Vec3 pos, Vec3 velocity,Physics physics,int ticks,Entity projectile) {
         var world = owner.level();
         var points = new ArrayList<Vec3>();
         points.add(pos);
-        for (int i=0; i<Envelope.TICKS; i++) {
+        for (int i=0; i<ticks; i++) {
             BlockPos block = BlockPos.containing(pos);
             if (!world.getChunkSource().hasChunk(block.getX()>>4,block.getZ()>>4) || pos.y < world.getMinY()-4) break;
             boolean wet = world.getFluidState(block).is(FluidTags.WATER);
-            velocity = velocity.add(0,-.03,0).scale(wet ? .8f : DRAG);
+            double drag=wet?physics.water:physics.air;
+            if(!physics.after) velocity = velocity.add(0,-physics.gravity,0).scale(drag);
             Vec3 next = pos.add(velocity);
-            var collision = world.clip(new ClipContext(pos,next,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,owner));
+            if(physics.after) velocity=velocity.scale(drag).add(0,-physics.gravity,0);
+            var collision = world.clip(new ClipContext(pos,next,ClipContext.Block.COLLIDER,
+                    physics.water==0?ClipContext.Fluid.ANY:ClipContext.Fluid.NONE,owner));
             boolean hit = collision.getType() != HitResult.Type.MISS;
             if (hit) next = collision.getLocation();
             for (Entity e : world.getEntities(owner,new AABB(pos,next).inflate(.45),
-                    e -> !e.isSpectator() && e.isPickable() && !e.isPassengerOfSameVehicle(owner))) {
+                    e -> e!=projectile && !e.isSpectator() && e.isPickable() && !e.isPassengerOfSameVehicle(owner))) {
                 var box = e.getBoundingBox().inflate(.3);
                 var cross = box.clip(pos,next);
                 if (cross.isPresent() || box.contains(pos)) {
                     next = cross.orElse(pos);
+                    collision=null;
                     hit = true;
                 }
             }
             points.add(next);
-            if (hit) return new Path(points,true);
+            if (hit) return new Path(points,true,collision);
             pos = next;
         }
-        return new Path(points,false);
+        return new Path(points,false,null);
     }
 
     // At fractional tick t, displacement = S(t)*(aim + inherited velocity) - G(t)*up.

@@ -10,6 +10,8 @@ import static dev.pearl.Pearl.*;
 
 final class CameraFlight {
     private long lastFrame;
+    private Vec3 velocity=Vec3.ZERO;
+    void stop() { lastFrame=0; velocity=Vec3.ZERO; }
     private static final double SIZE=.20;
 
     private static boolean down(int key) {
@@ -24,11 +26,12 @@ final class CameraFlight {
         int forward=(down(GLFW.GLFW_KEY_W)?1:0)-(down(GLFW.GLFW_KEY_S)?1:0);
         int right=(down(GLFW.GLFW_KEY_D)?1:0)-(down(GLFW.GLFW_KEY_A)?1:0);
         int up=(down(GLFW.GLFW_KEY_SPACE)?1:0)-(down(GLFW.GLFW_KEY_LEFT_SHIFT)?1:0);
-        if(forward==0 && right==0 && up==0) return Vec3.ZERO;
         Vec3 direction=Vec3.directionFromRotation(pitch,yaw).scale(forward)
                 .add(Vec3.directionFromRotation(0,yaw+90).scale(right)).add(0,up,0);
-        double speed=Config.SPEED.value*(down(GLFW.GLFW_KEY_LEFT_CONTROL)?2.5:1);
-        return direction.normalize().scale(speed*dt);
+        double speed=Config.SPEED.value*(down(GLFW.GLFW_KEY_LEFT_CONTROL)?Config.BOOST.value/10d:1);
+        Vec3 desired=direction.normalize().scale(speed);
+        velocity=Config.SMOOTH.on()?velocity.lerp(desired,1-Math.exp(-18*dt)):desired;
+        return velocity.scale(dt);
     }
 
     // Resolve against vanilla collision shapes per axis. Short steps prevent corner

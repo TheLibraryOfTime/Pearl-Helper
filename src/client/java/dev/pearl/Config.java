@@ -16,8 +16,11 @@ enum Config {
     MODE("Throw mode",1,"Instant","Confirm","Keybind"), DELAY("Delay ms",0,0,5000,50),
     ROTATE("Silent rotation",1), SWAP("Silent swap",1), JUMP("Auto jump",1), SPRINT("Sprint jump",0),
     RESET("Reset after throw",1), EXPIRE("Reset out of range",0),
-    GRACE("Grace period s",3,0,60,1), ARC("Arc",0,"Stable","Low","High"),
+    GRACE("Out of range delay (s)",3,0,60,1), ARC("Arc",0,"Stable","Low","High"),
     GUARD("Reject risky throws",0), TOLERANCE("Risk radius / cm",100,25,300,25),
+    CAMERA("Camera mode",0,"Orbit","Freecam"), REMEMBER("Remember mode",1),
+    LOOK("Freecam sensitivity %",100,10,250,5), INVERT("Invert vertical look",0),
+    BOOST("Boost x10",25,10,50,5), SMOOTH("Smooth movement",0), CROSSHAIR("Crosshair",1),
     RADIUS("Map radius",80,20,128,4),
     LIVE("Live players",1), LAND("Landing preview",1), REQUIRED("Required mode",1), ROUTE("Target path",1),
     SPREAD("Spread samples",0), MODEL("Preview model",0,"Skin","Box"), DOME("Range dome",0),
@@ -26,30 +29,73 @@ enum Config {
     TRAJECTORY("Trajectory",1), STYLE("Line",0,"Solid","Dashed","Dots","Pulse","Gradient"),
     MARK("Impact",5,"Ring","Cross","Box","Pulse","None","Dot"), COLOR("Colour",0,"Mint","Sky","Gold","Pink","White"),
     SIZE("Thickness",1,1,4,1), FLYING("My flying pearls",1), COMPARE("Compare paths",1),
+    OPACITY("Line opacity %",100,10,100,5), OFFSET("Offset",1), PRESET("Position",0,"Default","Hand","Centered","Left","Custom"),
+    OX("X / cm",28,-100,100,1), OY("Y / cm",-18,-100,100,1), OZ("Z / cm",15,-100,100,1),
+    FADE("Convergence (m)",6,1,24,1), MIRROR("Mirror offhand",1), PERSPECTIVE("Perspective",1),
+    ESP("Landing ESP",1), SHAPE("Render mode",2,"Outline","Filled","Both","Face","Corners","Pulse"),
+    TINT("ESP colour",0,"Mint","Sky","Gold","Pink","White"), FILL("Fill opacity %",20,0,100,5),
+    EDGE("Outline width",1,1,4,1), IMPACT("Impact point",1), HITBOX("Player hitbox",0),
+    METERS("Distance",0), TIME("Flight time",0), DYNAMIC("Dynamic colour",1), SCATTER("Spread preview",0),
+    ASSIST("Throw Assist",0), SILENT("Silent rotation",1), LIMIT("Max angle (deg)",5,1,30,1),
+    PRESERVE("Preserve arc",1), CORRECTED("Corrected path",1), ORIGINAL("Original path",0),
+    CORRECTION("Correction point",1), FALLBACK("Normal fallback",1),
+    PEARLS("Ender pearl",1), BOW("Bow",0), CROSSBOW("Crossbow",0), TRIDENT("Trident",0), SNOW("Snowball",0), EGG("Egg",0),
+    EXP("XP bottle",0), SPLASH("Splash potion",0), LINGER("Lingering potion",0), WIND("Wind charge",0), ROD("Fishing rod",0),
+    OTHERS("Other players",0), PALS("Include friends",0), OTHER_PEARLS("Held pearls of others",0),
+    FIRED("Flying projectiles",0), OWN("Include own",1), HOSTILE("Include mobs",1),
+    ARROWS("Flying arrows",0), SPEARS("Flying tridents",0), FLAKES("Flying snowballs",0), EGGS("Flying eggs",0),
+    BOTTLES("Flying XP bottles",0), POTIONS("Flying potions",0), BALLS("Fireballs",0), DRAGON("Dragon fireballs",0),
+    SKULLS("Wither skulls",0), GUSTS("Flying wind charges",0), ROCKETS("Flying fireworks",0),
+    DISTANCE("Render range",64,8,160,8), STEPS("Simulation ticks",160,20,400,20),
     ALERTS("Notifications",1), HUD("Target HUD",1), DEBUG("Debug overlay",0),
+    WATERMARK("Watermark",1), SCALE("Watermark size %",100,50,200,5), BACK("Background",1),
+    ALPHA("Background %",85,0,100,5), ACCENT("Accent",0,"Mint","Sky","Gold","Pink","White"),
+    VERSION("Show version",1), ICON("Show icon",1),
     NX("Notice X",98,0,100,1), NY("Notice Y",8,0,100,1),
-    HX("Status X",2,0,100,1), HY("Status Y",85,0,100,1);
+    HX("Status X",2,0,100,1), HY("Status Y",85,0,100,1),
+    WX("Logo X",2,0,100,1), WY("Logo Y",2,0,100,1), TAB("Last tab",0,0,9,1);
 
     static final Set<String> friends = new TreeSet<>(), targets = new TreeSet<>();
+    static String prefix="+";
+    static final int[] scroll=new int[10];
+    static final Set<String> folded=new TreeSet<>();
     private static final java.nio.file.Path FILE = FabricLoader.getInstance().getConfigDir().resolve("pearlhelper.json");
     private static boolean writable=true;
     final String label;
     final String[] choices;
-    final int min,max,step;
+    final int min,max,step,initial;
     int value;
     Config(String label,int v) { this(label,v,"Off","On"); }
     Config(String label,int v,String... choices) { this(label,v,0,choices.length-1,1,choices); }
     Config(String label,int v,int min,int max,int step,String... choices) {
-        this.label=label; value=v; this.min=min; this.max=max; this.step=step; this.choices=choices;
+        this.label=label; initial=value=v; this.min=min; this.max=max; this.step=step; this.choices=choices;
     }
     boolean on() { return value!=0; }
     String text() { return choices.length==0 ? Integer.toString(value) : choices[value]; }
     void change(int n) {
         int next=value+n*step;
         value=choices.length==0 ? Math.clamp(next,min,max) : Math.floorMod(next,max+1);
+        if(this==PRESET && value<4) {
+            OX.value=new int[]{28,42,0,-28}[value];
+            OY.value=new int[]{-18,-31,0,-18}[value];
+            OZ.value=new int[]{15,25,0,15}[value];
+        }
     }
     boolean visible() {
-        return this!=TOLERANCE || GUARD.on();
+        return switch(this) {
+            case TOLERANCE -> GUARD.on();
+            case GRACE -> EXPIRE.on();
+            case OX,OY,OZ,PRESET,FADE,MIRROR,PERSPECTIVE -> OFFSET.on();
+            default -> true;
+        };
+    }
+    static boolean validPrefix(String s) {
+        return s!=null && s.length()==1 && !Character.isSurrogate(s.charAt(0)) && !Character.isWhitespace(s.charAt(0)) &&
+                !Character.isISOControl(s.charAt(0)) && !"/§".contains(s);
+    }
+    static void defaults() {
+        for(Config c:values()) c.value=c.initial;
+        prefix="+"; Arrays.fill(scroll,0); folded.clear();
     }
     private static int old(JsonObject data,String name,int fallback) {
         return data.has(name)?data.get(name).getAsInt():fallback;
@@ -72,10 +118,22 @@ enum Config {
             MARK.value=old(data,"DOT",1)==1?5:4;
         }
     }
-    static void load() {
-        if (!Files.exists(FILE)) return;
+    static boolean load() {
+        if (!Files.exists(FILE)) return false;
         try {
             JsonObject data=com.google.gson.JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
+            if(old(data,"schema",0)<400) {
+                var backup=FILE.resolveSibling("pearlhelper.pre-4.0.json");
+                if(!Files.exists(backup)) Files.copy(FILE,backup);
+            }
+            defaults();
+            friends.clear(); targets.clear();
+            if(data.has("prefix") && validPrefix(data.get("prefix").getAsString())) prefix=data.get("prefix").getAsString();
+            if(data.has("scroll")) {
+                var a=data.getAsJsonArray("scroll");
+                for(int i=0;i<Math.min(scroll.length,a.size());i++) scroll[i]=a.get(i).getAsInt();
+            }
+            if(data.has("folded")) data.getAsJsonArray("folded").forEach(e->folded.add(e.getAsString()));
             for (Config c:values()) if (data.has(c.name())) c.value=Math.clamp(data.get(c.name()).getAsInt(),c.min,c.max);
             if(data.has("STRIKE_ENGINE") || data.has("profiles") || data.has("HIGH")) {
                 var backup=FILE.resolveSibling("pearlhelper.pre-3.5.json");
@@ -84,21 +142,32 @@ enum Config {
             }
             if(data.has("friends")) data.getAsJsonArray("friends").forEach(e->friends.add(e.getAsString()));
             if(data.has("targets")) data.getAsJsonArray("targets").forEach(e->targets.add(e.getAsString()));
+            writable=true;
+            return true;
         } catch(Exception e) {
             writable=false;
             Pearl.LOG.warn("Cannot load or back up Pearl Helper config; keeping original file",e);
+            return false;
         }
     }
-    static void save() {
-        if(!writable) return;
+    static boolean save() {
+        if(!writable) return false;
         try {
             var gson=new GsonBuilder().setPrettyPrinting().create();
             var data=new JsonObject();
             for(Config c:values()) data.addProperty(c.name(),c.value);
-            data.addProperty("schema",350);
+            data.addProperty("schema",400);
+            data.addProperty("prefix",prefix);
+            data.add("scroll",gson.toJsonTree(scroll));
+            data.add("folded",gson.toJsonTree(folded));
             data.add("friends",gson.toJsonTree(friends));
             data.add("targets",gson.toJsonTree(targets));
-            Files.writeString(FILE,gson.toJson(data));
-        } catch(Exception e) { Pearl.LOG.warn("Cannot save Pearl Helper config",e); }
+            var temp=Files.createTempFile(FILE.getParent(),"pearlhelper-",".tmp");
+            try {
+                Files.writeString(temp,gson.toJson(data));
+                Files.move(temp,FILE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return true;
+            } finally { Files.deleteIfExists(temp); }
+        } catch(Exception e) { Pearl.LOG.warn("Cannot save Pearl Helper config",e); return false; }
     }
 }

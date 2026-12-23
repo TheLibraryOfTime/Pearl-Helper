@@ -11,6 +11,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 import org.joml.Vector3f;
+import org.lwjgl.glfw.GLFW;
 import static dev.pearl.Pearl.*;
 import static dev.pearl.Hud.*;
 import static dev.pearl.Config.*;
@@ -21,6 +22,45 @@ public final class Strike extends PanelScreen {
     private double distance;
     private final CameraFlight flight=new CameraFlight();
     private boolean flying;
+    private boolean free=CAMERA.on(), captured, modeHeld;
+    private double lastX=Double.NaN,lastY;
+    private long switched;
+    private float lens=54;
+    @Override protected void init() { capture(free); }
+    private void capture(boolean active) {
+        captured=active;
+        flight.stop();
+        lastX=Double.NaN;
+        var window=mc.getWindow();
+        InputConstants.grabOrReleaseMouse(window,active?GLFW.GLFW_CURSOR_DISABLED:GLFW.GLFW_CURSOR_NORMAL,
+                window.getScreenWidth()/2d,window.getScreenHeight()/2d);
+    }
+    @Override public void removed() {
+        if(captured) capture(false);
+        super.removed();
+    }
+    private void switchCamera() {
+        free=!free;
+        if(REMEMBER.on()) CAMERA.value=free?1:0;
+        switched=now();
+        capture(free);
+        if(!free) { flying=true; lens=54; }
+    }
+    public boolean look(double x,double y) {
+        if(!captured) return false;
+        if(!Double.isNaN(lastX) && mc.isWindowActive()) {
+            double dx=x-lastX,dy=y-lastY;
+            if(Math.abs(dx)+Math.abs(dy)<1000) {
+                Vec3 from=eye();
+                float rate=LOOK.value*.0015f*lens/54;
+                yaw+=dx*rate;
+                pitch=Math.clamp(pitch+(float)dy*rate*(INVERT.on()?-1:1),-89.99f,89.99f);
+                center=from.add(Vec3.directionFromRotation(pitch,yaw).scale(distance));
+            }
+        }
+        lastX=x;lastY=y;
+        return true;
+    }
     private final RangeDome dome=new RangeDome();
     private String safety="";
     private int risk;
@@ -28,12 +68,12 @@ public final class Strike extends PanelScreen {
     private final java.util.List<Vec3> samples=new java.util.ArrayList<>();
     Strike() { super("Pearl Strike"); reset(); }
     private void reset() {
-        flying=false;
+        flying=false; lens=54;
         center=me.position(); distance=50; pitch=56; yaw=me.getYRot();
         constrain(me.getEyePosition());
     }
     public Vec3 eye() { return center.subtract(Vec3.directionFromRotation(pitch,yaw).scale(distance)); }
-    public float fov() { return 54; }
+    public float fov() { return lens; }
     private void constrain(Vec3 from) {
         Vec3 desired=eye();
         Vec3 actual=CameraFlight.move(from,desired.subtract(from),false);
@@ -53,7 +93,8 @@ public final class Strike extends PanelScreen {
     }
     public void updateFlight() {
         if(me==null || mc.level==null || me!=mc.player) return;
-        Vec3 movement=flight.input(yaw,pitch);
+        if(captured && !mc.isWindowActive()) capture(false);
+        Vec3 movement=captured?flight.input(yaw,pitch):Vec3.ZERO;
         if(movement.lengthSqr()>1e-12) {
             translate(movement);
             flying=true;
@@ -160,15 +201,20 @@ public final class Strike extends PanelScreen {
     @Override public void render(GuiGraphics g,int x,int y,float t) {
         super.render(g,x,y,t);
         if(me==null || mc.level==null) return;
+        if(captured) { x=width/2; y=height/2; mx=my=-1; }
         Vec3 point=pick(x,y);
         if(DOME.on()) dome.draw(g);
-        if(point!=null && x>92 && x<width-116 && y>30 && y<height-25) marker(g,point,WHITE,1);
+        if(!captured && point!=null && x>92 && x<width-116 && y>30 && y<height-25) marker(g,point,WHITE,1);
         preview(g);
         marker(g,me.position(),GOLD,1);
         g.nextStratum();
+        if(captured && CROSSHAIR.on()) {
+            int c=point==null?GREY:WHITE;
+            g.fill(x-5,y,x+6,y+1,c); g.fill(x,y-5,x+1,y+6,c);
+        }
         panel(g,6,6,width-12,22,PANEL);
         text(g,"PEARL",14,13,MINT); text(g,"STRIKE",51,13,WHITE);
-        if(width>=410) text(g,fmt("%d m   /   %.1fx",radius(),50/distance),width/2-55,13,GREY);
+        if(width>=410) text(g,fmt("%d m   /   %.1fx",radius(),free?54/lens:50/distance),width/2-55,13,GREY);
         button(g,width-150,8,68,"Player  [R]",false,this::reset);
         button(g,width-78,8,66,"Close",false,this::onClose);
         int top=34;
@@ -200,11 +246,18 @@ public final class Strike extends PanelScreen {
             button(g,l+55,top+128,46,"Clear",false,Pearl::clear);
             button(g,l+6,top+150,95,MODE.value==2?"Lock target":"Throw",shot!=null,this::confirm);
         }
-        panel(g,6,height-23,width-12,18,PANEL);
-        String controls=width<530?"WASD Fly   Ctrl Fast   RMB Orbit   MMB Pan   F Focus":
-                "WASD Fly   Space / Shift Up / Down   Ctrl Fast   RMB Orbit   MMB Pan   F Focus";
-        text(g,controls,14,height-18,GREY);
-        if(point!=null && width>620) text(g,fmt("%.2f   %.2f   %.2f",point.x,point.y,point.z),width-156,height-18,WHITE);
+        panel(g,6,height-27,width-12,23,PANEL);
+        int mid=width/2,bar=height-24;
+        String key=binds.get("camera").getTranslatedKeyMessage().getString();
+        int gap=Math.clamp(font.width(key)+10,24,68);
+        button(g,mid-gap/2-54,bar,54,"Orbit",!free,()->{if(free)switchCamera();});
+        button(g,mid-gap/2,bar,gap,font.plainSubstrByWidth(key,gap-4),false,this::switchCamera);
+        button(g,mid-gap/2+gap,bar,54,"Freecam",free,()->{if(!free)switchCamera();});
+        int pos=mid+(int)((free?1:-1)*(gap/2+27)*Math.min(1,(now()-switched)/150f));
+        g.fill(pos-21,bar+18,pos+21,bar+19,MINT);
+        int room=mid-gap/2-70;
+        text(g,font.plainSubstrByWidth(free?(captured?"RMB Cursor":"RMB Look"):"RMB Orbit",room),12,bar+5,GREY);
+        text(g,font.plainSubstrByWidth(free?"WASD Fly":"MMB Pan",room),mid+gap/2+62,bar+5,GREY);
         Diagnostics.draw(g,true);
         alerts(g,false);
     }
@@ -224,9 +277,12 @@ public final class Strike extends PanelScreen {
         onClose();
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean twice) {
-        if(super.mouseClicked(e,twice)) return true;
-        if(e.button()!=0 || e.y()<30 || e.y()>height-25 || e.x()<92 && e.y()<211 || e.x()>width-114 && e.y()<211) return false;
-        Vec3 pick=pick(e.x(),e.y());
+        if(binds.get("camera").matchesMouse(e) && e.button()>1) { switchCamera(); return true; }
+        if(binds.get("cancel").matchesMouse(e) && e.button()>1) { clear(); return true; }
+        if(free && e.button()==1) { capture(!captured); return true; }
+        if(!captured && e.button()==0 && super.mouseClicked(e,twice)) return true;
+        if(e.button()!=0 || !captured && (e.y()<30 || e.y()>height-28 || e.x()<92 && e.y()<211 || e.x()>width-114 && e.y()<211)) return false;
+        Vec3 pick=captured?pick(width*.5,height*.5):pick(e.x(),e.y());
         if(pick==null) note("Outside map or no surface",true);
         else {
             lock(pick);
@@ -235,6 +291,7 @@ public final class Strike extends PanelScreen {
         return true;
     }
     @Override public boolean mouseDragged(MouseButtonEvent e,double dx,double dy) {
+        if(free) return true;
         if(e.button()==1) {
             float speed=SENS.value*.0065f;
             angle(Math.clamp(pitch+(float)dy*speed,-89.99f,89.99f),yaw-(float)dx*speed);
@@ -250,6 +307,7 @@ public final class Strike extends PanelScreen {
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy) {
         boolean fine=InputConstants.isKeyDown(mc.getWindow(),340);
         double factor=Math.exp(-dy*(fine?.035:.26));
+        if(free) { lens=Math.clamp((float)(lens*factor),6,90); return true; }
         Vec3 from=eye();
         if(ZOOM.on()) {
             Vec3 anchor=pick(x,y);
@@ -270,13 +328,22 @@ public final class Strike extends PanelScreen {
         return true;
     }
     @Override public boolean keyPressed(KeyEvent e) {
+        if(binds.get("camera").matches(e)) {
+            if(!modeHeld) switchCamera();
+            modeHeld=true;
+            return true;
+        }
+        if(binds.get("cancel").matches(e)) { clear(); return true; }
         switch(e.key()) {
             case 82 -> reset();
             case 70 -> focus();
             case 257,335 -> confirm();
-            case 88 -> clear();
             default -> { return super.keyPressed(e); }
         }
         return true;
+    }
+    @Override public boolean keyReleased(KeyEvent e) {
+        if(binds.get("camera").matches(e)) modeHeld=false;
+        return super.keyReleased(e);
     }
 }

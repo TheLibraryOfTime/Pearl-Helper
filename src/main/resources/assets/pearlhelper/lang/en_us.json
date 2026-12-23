@@ -6,5 +6,10 @@
   "key.pearlhelper.cancel": "Clear target",
   "key.pearlhelper.friend": "Toggle friend",
   "key.pearlhelper.interceptor": "Toggle Interceptor",
-  "key.pearlhelper.trajectory": "Toggle Trajectory"
+  "key.pearlhelper.trajectory": "Toggle Trajectory",
+  "key.pearlhelper.camera": "Switch camera mode",
+  "key.pearlhelper.throwassist": "Toggle Throw Assist",
+  "key.pearlhelper.debug": "Debug overlay",
+  "key.pearlhelper.landingesp": "Toggle Landing ESP",
+  "key.pearlhelper.hud": "Edit HUD"
 }
