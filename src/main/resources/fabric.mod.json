@@ -1,0 +1,17 @@
+{
+	"schemaVersion": 1,
+	"id": "pearlhelper",
+	"version": "${version}",
+	"name": "Pearl Helper",
+	"license": "MIT",
+	"authors": ["keplerqq"],
+	"environment": "client",
+	"entrypoints": { "client": ["dev.pearl.Pearl"] },
+	"mixins": ["pearlhelper.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}

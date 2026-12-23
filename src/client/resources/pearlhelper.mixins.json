@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.pearl.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["Network", "Orbit", "Overlay", "Players", "GameMode", "Lens"],
+  "injectors": {"defaultRequire": 1}
+}
