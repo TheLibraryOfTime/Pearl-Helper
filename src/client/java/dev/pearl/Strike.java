@@ -214,10 +214,9 @@ public final class Strike extends PanelScreen {
         }
         panel(g,6,6,width-12,22,PANEL);
         text(g,"PEARL",14,13,MINT); text(g,"STRIKE",51,13,WHITE);
-        if(width>=410) text(g,fmt("%d m   /   %.1fx",radius(),free?54/lens:50/distance),width/2-55,13,GREY);
         button(g,width-150,8,68,"Player  [R]",false,this::reset);
         button(g,width-78,8,66,"Close",false,this::onClose);
-        int top=34;
+        int top=height<255 && HINTS.on()?29:34;
         panel(g,6,top,85,176,PANEL);
         text(g,"LAYERS",13,top+7,GREY);
         option(g,12,top+21,"Players",LIVE);
@@ -246,7 +245,8 @@ public final class Strike extends PanelScreen {
             button(g,l+55,top+128,46,"Clear",false,Pearl::clear);
             button(g,l+6,top+150,95,MODE.value==2?"Lock target":"Throw",shot!=null,this::confirm);
         }
-        panel(g,6,height-27,width-12,23,PANEL);
+        int extra=HINTS.on()?13:0;
+        panel(g,6,height-27-extra,width-12,23+extra,PANEL);
         int mid=width/2,bar=height-24;
         String key=binds.get("camera").getTranslatedKeyMessage().getString();
         int gap=Math.clamp(font.width(key)+10,24,68);
@@ -256,8 +256,18 @@ public final class Strike extends PanelScreen {
         int pos=mid+(int)((free?1:-1)*(gap/2+27)*Math.min(1,(now()-switched)/150f));
         g.fill(pos-21,bar+18,pos+21,bar+19,MINT);
         int room=mid-gap/2-70;
-        text(g,font.plainSubstrByWidth(free?(captured?"RMB Cursor":"RMB Look"):"RMB Orbit",room),12,bar+5,GREY);
-        text(g,font.plainSubstrByWidth(free?"WASD Fly":"MMB Pan",room),mid+gap/2+62,bar+5,GREY);
+        if(HINTS.on()) {
+            String hint=free?"WASD Fly   Space/Shift Up/Down   Ctrl Boost   RMB "+(captured?"Cursor":"Look"):
+                    "RMB Orbit   MMB Pan   Scroll Zoom   F Focus   R Reset";
+            if(width>480) hint+="   Enter "+(MODE.value==2?"Lock":"Throw")+"   LMB Select";
+            text(g,font.plainSubstrByWidth(hint,width-24),12,bar-12,GREY);
+        }
+        text(g,font.plainSubstrByWidth(fmt("%dm  %.1fx",radius(),free?54/lens:50/distance),room),12,bar+5,GREY);
+        if(point!=null) {
+            String xyz=room>150?fmt("%.2f  %.2f  %.2f",point.x,point.y,point.z):fmt("%.0f %.0f %.0f",point.x,point.y,point.z);
+            if(font.width(xyz)>room) text(g,xyz,(width-font.width(xyz))/2,height-51,WHITE);
+            else text(g,xyz,width-font.width(xyz)-12,bar+5,WHITE);
+        }
         Diagnostics.draw(g,true);
         alerts(g,false);
     }
@@ -281,7 +291,7 @@ public final class Strike extends PanelScreen {
         if(binds.get("cancel").matchesMouse(e) && e.button()>1) { clear(); return true; }
         if(free && e.button()==1) { capture(!captured); return true; }
         if(!captured && e.button()==0 && super.mouseClicked(e,twice)) return true;
-        if(e.button()!=0 || !captured && (e.y()<30 || e.y()>height-28 || e.x()<92 && e.y()<211 || e.x()>width-114 && e.y()<211)) return false;
+        if(e.button()!=0 || !captured && (e.y()<30 || e.y()>height-(HINTS.on()?41:28) || e.x()<92 && e.y()<211 || e.x()>width-114 && e.y()<211)) return false;
         Vec3 pick=captured?pick(width*.5,height*.5):pick(e.x(),e.y());
         if(pick==null) note("Outside map or no surface",true);
         else {

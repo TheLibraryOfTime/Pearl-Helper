@@ -14,8 +14,12 @@ public final class Assist {
     private static Flight.Path lastPath;
     private static long lastTick;
     private static Player lastPlayer;
+    private static boolean eligible(Flight.Path path) {
+        return !TOP.on() || path.block()!=null && path.block().getDirection()==net.minecraft.core.Direction.UP
+                && path.points().getFirst().y>path.end().y && path.landing().y>path.end().y;
+    }
     static Flight.Shot preview(Flight.Path raw) {
-        if(!ASSIST.on() || raw.block()==null) return null;
+        if(!ASSIST.on() || raw.block()==null || !eligible(raw)) return null;
         if(lastPlayer!=me || lastTick!=me.tickCount || lastPath==null ||
                 !raw.block().getBlockPos().equals(lastPath.block().getBlockPos()) ||
                 raw.block().getDirection()!=lastPath.block().getDirection() ||
@@ -37,7 +41,7 @@ public final class Assist {
     }
     static Flight.Shot correction(Flight.Path raw) {
         var hit=raw.block();
-        if(!ASSIST.on() || hit==null) return null;
+        if(!ASSIST.on() || hit==null || !eligible(raw)) return null;
         var axis=hit.getDirection().getAxis();
         Vec3 center=surface(hit).getCenter().with(axis,hit.getLocation().get(axis));
         Flight.Shot best=null;
@@ -57,7 +61,9 @@ public final class Assist {
         if(!ASSIST.on() || p!=me || !p.getItemInHand(hand).is(Items.ENDER_PEARL) ||
                 p.getCooldowns().isOnCooldown(p.getItemInHand(hand)) || p.isSpectator()) return normal.get();
         float yaw=p.getYRot(),pitch=p.getXRot();
-        var shot=correction(Flight.trace(p,Launch.start(p),Launch.direction(yaw,pitch).add(Launch.carry(p))));
+        var path=Flight.trace(p,Launch.start(p),Launch.direction(yaw,pitch).add(Launch.carry(p)));
+        if(path.block()!=null && !eligible(path)) return normal.get();
+        var shot=correction(path);
         if(shot==null) {
             if(FALLBACK.on()) return normal.get();
             Hud.note("No valid centre correction",true);

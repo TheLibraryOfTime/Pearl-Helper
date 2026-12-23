@@ -54,6 +54,8 @@ public final class Pearl implements ClientModInitializer {
         binds.put("camera",key("camera",67)); binds.put("interceptor",interceptor); binds.put("trajectory",trajectory);
         binds.put("throwassist",key("throwassist",-1)); binds.put("friend",middle); binds.put("debug",key("debug",-1));
         binds.put("landingesp",key("landingesp",-1)); binds.put("hud",key("hud",-1));
+        for(String id:List.of("irondome","preview","stasis","nearest","waypoint","waypoints","tips","interact"))
+            binds.put(id,key(id,id.equals("interact")?342:-1));
         ClientSendMessageEvents.ALLOW_CHAT.register(message->!Commands.handle(message));
         ClientTickEvents.START_CLIENT_TICK.register(client->{
             if(client.player==null || client.screen!=null) return;
@@ -172,7 +174,7 @@ public final class Pearl implements ClientModInitializer {
     private void tick(Minecraft client) {
         if(me!=client.player || client.level==null || me!=null && !me.isAlive()) {
             clear(); combat.clear(); paths.clear(); seen.clear(); Diagnostics.reset();
-            Launch.reset();
+            Launch.reset(); IronDome.reset(); Stasis.reset(); OverlayPanel.reset();
             me=client.player;
         }
         if(me==null || client.level==null || !me.isAlive()) return;
@@ -181,18 +183,34 @@ public final class Pearl implements ClientModInitializer {
         if(binds.get("throwassist").consumeClick()) toggle(ASSIST);
         if(binds.get("debug").consumeClick()) toggle(DEBUG);
         if(binds.get("landingesp").consumeClick()) toggle(ESP);
+        if(binds.get("irondome").consumeClick()) toggle(IRON);
+        if(binds.get("stasis").consumeClick()) toggle(STASIS);
+        if(binds.get("waypoints").consumeClick()) toggle(MARKERS);
+        if(binds.get("tips").consumeClick()) toggle(TIPS);
+        if(binds.get("preview").consumeClick()) open="preview";
+        if(binds.get("nearest").consumeClick()) OverlayPanel.nearest();
+        if(binds.get("waypoint").consumeClick()) Stasis.mark(Stasis.nearest(),true);
+        if(binds.get("interact").consumeClick() && client.screen==null && open.isEmpty()) open="interact";
         while(binds.get("camera").consumeClick()) { /* in-game C has no action */ }
         if(!open.isEmpty()) {
-            client.setScreen(open.equals("manager")?new Strike():new Settings(open.equals("hud")));
+            client.setScreen(switch(open) {
+                case "manager" -> new Strike();
+                case "preview" -> new DomePreview(null);
+                case "interact" -> new OverlayPanel();
+                default -> new Settings(open.equals("hud"));
+            });
             open="";
         }
         if(cancel.consumeClick()) { clear(); Hud.note("Target cleared",false); }
         if(fire.consumeClick()) queue();
         if(interceptor.consumeClick()) toggle(INTERCEPT);
         if(trajectory.consumeClick()) toggle(TRAJECTORY);
+        OverlayPanel.updateTips();
+        Stasis.tick();
         update();
         paths.clear();
         Projectiles.tick();
+        IronDome.tick();
         if(me.tickCount%100==0) combat.values().removeIf(t->Math.max(t[0],t[1])<now()-60000);
         if(INTERCEPT.on() || ENEMY_PATH.on() || FLYING.on() || DEBUG.on()) {
             Set<UUID> active=new HashSet<>();
@@ -200,7 +218,7 @@ public final class Pearl implements ClientModInitializer {
                 if(!(entity instanceof ThrownEnderpearl pearl) || !(pearl.getOwner() instanceof Player owner)) continue;
                 active.add(pearl.getUUID());
                 boolean fresh=seen.add(pearl.getUUID());
-                boolean react=fresh && job==null && allowed(owner);
+                boolean react=(fresh || IronDome.fallback(pearl)) && job==null && allowed(owner) && !IronDome.reserved(pearl);
                 boolean draw=owner==me?FLYING.on():ENEMY_PATH.on();
                 if(!react && !draw && !DEBUG.on()) continue;
                 var path=Flight.trace(owner,pearl.position(),pearl.getDeltaMovement());
@@ -212,6 +230,7 @@ public final class Pearl implements ClientModInitializer {
             seen.retainAll(active);
         }
         if(job!=null && now()>=job.time) execute();
+        else if(job==null) IronDome.release();
     }
     private void execute() {
         Job pending=job;
@@ -245,26 +264,31 @@ public final class Pearl implements ClientModInitializer {
             job=new Job(point,now(),pending.enemy,true,landing);
             return;
         }
+        boolean used=useSlot(slot,off,s.yaw(),s.pitch(),ROTATE.on(),SWAP.on(),s,point,pending.enemy!=null);
+        if(!used) Diagnostics.reset();
+        if(used && pending.enemy==null && RESET.on()) clear();
+        Hud.note(!used?"Throw rejected":pending.enemy==null?"Pearl thrown":"Intercept thrown",!used);
+    }
+    static boolean useSlot(int slot,boolean off,float aimYaw,float aimPitch,boolean rotate,boolean swap,
+                           Flight.Shot s,Vec3 point,boolean enemy) {
+        var inv=me.getInventory();
+        int old=inv.getSelectedSlot();
         float yaw=me.getYRot(),pitch=me.getXRot();
-        boolean used;
         try {
             inv.setSelectedSlot(slot);
-            me.setYRot(s.yaw()); me.setXRot(s.pitch());
-            Diagnostics.begin(s,point,pending.enemy!=null);
-            used=mc.gameMode.useItem(me,off?InteractionHand.OFF_HAND:InteractionHand.MAIN_HAND).consumesAction();
+            me.setYRot(aimYaw); me.setXRot(aimPitch);
+            if(s!=null) Diagnostics.begin(s,point,enemy);
+            return mc.gameMode.useItem(me,off?InteractionHand.OFF_HAND:InteractionHand.MAIN_HAND).consumesAction();
         } finally {
-            Diagnostics.end();
-            if(ROTATE.on()) {
+            if(s!=null) Diagnostics.end();
+            if(rotate) {
                 me.setYRot(yaw); me.setXRot(pitch);
                 me.connection.send(new ServerboundMovePlayerPacket.Rot(yaw,pitch,me.onGround(),me.horizontalCollision));
             }
-            if(SWAP.on() && slot!=old) {
+            if(swap && slot!=old) {
                 inv.setSelectedSlot(old);
                 ((GameMode)mc.gameMode).pearl$sync();
             }
         }
-        if(!used) Diagnostics.reset();
-        if(used && pending.enemy==null && RESET.on()) clear();
-        Hud.note(!used?"Throw rejected":pending.enemy==null?"Pearl thrown":"Intercept thrown",!used);
     }
 }

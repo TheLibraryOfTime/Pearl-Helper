@@ -11,5 +11,13 @@
   "key.pearlhelper.throwassist": "Toggle Throw Assist",
   "key.pearlhelper.debug": "Debug overlay",
   "key.pearlhelper.landingesp": "Toggle Landing ESP",
-  "key.pearlhelper.hud": "Edit HUD"
+  "key.pearlhelper.hud": "Edit HUD",
+  "key.pearlhelper.irondome": "Toggle Iron Dome",
+  "key.pearlhelper.preview": "Dome preview",
+  "key.pearlhelper.stasis": "Stasis Finder",
+  "key.pearlhelper.nearest": "Nearest pull",
+  "key.pearlhelper.waypoint": "Mark nearest",
+  "key.pearlhelper.waypoints": "Waypoints",
+  "key.pearlhelper.tips": "Feature tips",
+  "key.pearlhelper.interact": "HUD interaction"
 }

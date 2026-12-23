@@ -36,7 +36,7 @@ enum Config {
     TINT("ESP colour",0,"Mint","Sky","Gold","Pink","White"), FILL("Fill opacity %",20,0,100,5),
     EDGE("Outline width",1,1,4,1), IMPACT("Impact point",1), HITBOX("Player hitbox",0),
     METERS("Distance",0), TIME("Flight time",0), DYNAMIC("Dynamic colour",1), SCATTER("Spread preview",0),
-    ASSIST("Throw Assist",0), SILENT("Silent rotation",1), LIMIT("Max angle (deg)",5,1,30,1),
+    ASSIST("Throw Assist",0), TOP("Target surface",1,"All Faces","Top Only"), SILENT("Silent rotation",1), LIMIT("Max angle (deg)",5,1,30,1),
     PRESERVE("Preserve arc",1), CORRECTED("Corrected path",1), ORIGINAL("Original path",0),
     CORRECTION("Correction point",1), FALLBACK("Normal fallback",1),
     PEARLS("Ender pearl",1), BOW("Bow",0), CROSSBOW("Crossbow",0), TRIDENT("Trident",0), SNOW("Snowball",0), EGG("Egg",0),
@@ -51,13 +51,38 @@ enum Config {
     WATERMARK("Watermark",1), SCALE("Watermark size %",100,50,200,5), BACK("Background",1),
     ALPHA("Background %",85,0,100,5), ACCENT("Accent",0,"Mint","Sky","Gold","Pink","White"),
     VERSION("Show version",1), ICON("Show icon",1),
+    IRON("Iron Dome",0), PROTECT("Protection radius",32,4,96,1), DETECT("Detection range",96,8,192,4),
+    STRATEGY("Mode",0,"Smart","Earliest","Accuracy","Closest"),
+    PRIORITY("Priority",0,"Dome first","Pearl first","Dome only","Fallback"),
+    IROT("Silent rotation",1), ISWAP("Silent swap",1), IOFF("Use offhand",1), WAIT("Reaction ms",0,0,1000,50),
+    INEW("Launch inside",1), INCOMING("Incoming",1), TRANSIT("Passing through",1),
+    IOWN("Ignore own",1), ITEAM("Ignore friends",1), ITARGET("Targets only",0), ICOMBAT("Only in combat",0), UNKNOWN("Unknown owner",0),
+    COMPENSATE("Movement correction",1), LATENCY("Latency correction",1), AUTOPING("Automatic ping",1),
+    MANUALPING("Manual ping ms",50,0,500,5), EXTRA("Extra ticks",0,-5,10,1), HORIZON("Prediction ticks",100,10,180,5),
+    ANALYSE("Spread samples",1), CONFIDENCE("Min. confidence %",60,0,100,5),
+    SAFE("Avoid knockback",1), MINIMUM("Min. distance",3,0,16,1), RESERVE("Keep charges",0,0,64,1),
+    RETRY("Retry missed shots",0), ATTEMPTS("Max attempts",1,1,4,1),
+    INOTIFY("Notifications",1), IHUD("Iron Dome HUD",1), IRING("Protection dome",0), IPATH("Pearl path",0),
+    WPATH("Charge path",0), IPOINT("Intercept point",1), TRACKED("Tracked pearls",0), SHOWCONF("Show confidence",1),
+    SHOWTIME("Time to intercept",1), ICOLOR("Dome colour",0,"Mint","Sky","Gold","Pink","White"), IALPHA("Dome opacity %",45,5,100,5),
+    STASIS("Stasis Finder",0), SRANGE("Scan radius",96,8,192,4), INTERVAL("Scan ticks",10,2,40,2),
+    CONFIRM("Confirm seconds",2,1,10,1), BUBBLES("Require bubbles",1), SOUL("Require soul sand",1),
+    EMPTY("Find empty columns",0), SKIPOWN("Ignore own",0), AUTOPOINT("Auto waypoint",0),
+    SNOTIFY("Notifications",1), CHIME("Sound",1), SALERT("Repeat delay (s)",0,0,600,10),
+    SHUD("Nearby pulls HUD",1), ENTRIES("Max entries",5,1,8,1), HIDEEMPTY("Hide when empty",1), SSCALE("HUD scale %",100,60,150,5),
+    MARKERS("Waypoints",1), WDIST("Distance",1), WXYZ("Coordinates",0), WDIR("Direction",1),
+    BEAM("Beam",0), PERSIST("Save waypoints",1), REMOVE("Remove inactive",0),
+    TIPS("Feature tips",1), FIRST("First tip (min)",3,1,60,1), EVERY("Interval (min)",20,1,120,1), DURATION("Duration (s)",12,4,60,1),
+    QUIET("Hide in combat",1), MENUS("Hide in menus",1), UNIQUE("Avoid repeats",1), BELL("Sound",0),
     NX("Notice X",98,0,100,1), NY("Notice Y",8,0,100,1),
     HX("Status X",2,0,100,1), HY("Status Y",85,0,100,1),
-    WX("Logo X",2,0,100,1), WY("Logo Y",2,0,100,1), TAB("Last tab",0,0,9,1);
+    WX("Logo X",2,0,100,1), WY("Logo Y",2,0,100,1), TAB("Last tab",0,0,13,1),
+    IX("Iron X",2,0,100,1), IY("Iron Y",22,0,100,1), SX("Pull X",98,0,100,1), SY("Pull Y",60,0,100,1),
+    HINTS("Strike controls",1);
 
     static final Set<String> friends = new TreeSet<>(), targets = new TreeSet<>();
     static String prefix="+";
-    static final int[] scroll=new int[10];
+    static final int[] scroll=new int[14];
     static final Set<String> folded=new TreeSet<>();
     private static final java.nio.file.Path FILE = FabricLoader.getInstance().getConfigDir().resolve("pearlhelper.json");
     private static boolean writable=true;
@@ -85,6 +110,9 @@ enum Config {
         return switch(this) {
             case TOLERANCE -> GUARD.on();
             case GRACE -> EXPIRE.on();
+            case ATTEMPTS -> RETRY.on();
+            case MANUALPING -> LATENCY.on() && !AUTOPING.on();
+            case CONFIDENCE -> ANALYSE.on();
             case OX,OY,OZ,PRESET,FADE,MIRROR,PERSPECTIVE -> OFFSET.on();
             default -> true;
         };
@@ -122,6 +150,10 @@ enum Config {
         if (!Files.exists(FILE)) return false;
         try {
             JsonObject data=com.google.gson.JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
+            if(old(data,"schema",0)<450) {
+                var backup=FILE.resolveSibling("pearlhelper.pre-4.5.json");
+                if(!Files.exists(backup)) Files.copy(FILE,backup);
+            }
             if(old(data,"schema",0)<400) {
                 var backup=FILE.resolveSibling("pearlhelper.pre-4.0.json");
                 if(!Files.exists(backup)) Files.copy(FILE,backup);
@@ -156,7 +188,7 @@ enum Config {
             var gson=new GsonBuilder().setPrettyPrinting().create();
             var data=new JsonObject();
             for(Config c:values()) data.addProperty(c.name(),c.value);
-            data.addProperty("schema",400);
+            data.addProperty("schema",450);
             data.addProperty("prefix",prefix);
             data.add("scroll",gson.toJsonTree(scroll));
             data.add("folded",gson.toJsonTree(folded));

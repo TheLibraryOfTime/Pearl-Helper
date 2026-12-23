@@ -174,6 +174,8 @@ public final class Hud {
         if(me==null || mc.level==null) return;
         if(!editor) {
             live(g);
+            IronDome.draw(g);
+            Stasis.render(g);
             if(target!=null) {
                 if(ROUTE.on() && shot!=null && !Diagnostics.comparing()) {
                     held(g,shot.path(),MINT,false);
@@ -192,6 +194,8 @@ public final class Hud {
             text(g,s,x+7,y+22,shot==null&&!editor?RED:WHITE);
         }
         if(editor || WATERMARK.on()) watermark(g);
+        IronDome.panelHud(g,editor);
         alerts(g,editor);
+        OverlayPanel.draw(g,editor);
     }
 }

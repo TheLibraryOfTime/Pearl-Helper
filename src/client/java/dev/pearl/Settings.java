@@ -10,16 +10,18 @@ import static dev.pearl.Config.*;
 import static dev.pearl.Pearl.*;
 
 final class Settings extends PanelScreen {
-    private static final String[] TABS={"Intercept","Combat","Strike","Map","Trajectory","Landing ESP","Throw Assist","Projectiles","HUD","Keybinds"};
-    private static final Config[] BEGIN={INTERCEPT,COMBAT,MODE,CAMERA,TRAJECTORY,ESP,ASSIST,PEARLS,ALERTS,NX};
+    private static final String[] TABS={"Intercept","Combat","Strike","Map","Trajectory","Landing ESP","Throw Assist","Projectiles","HUD","Keybinds","Iron Dome","Stasis Finder","Waypoints","Notifications"};
+    private static final Config[] BEGIN={INTERCEPT,COMBAT,MODE,CAMERA,TRAJECTORY,ESP,ASSIST,PEARLS,ALERTS,IRON,IRON,STASIS,MARKERS,TIPS,NX};
+    private static final String[] CATEGORIES={"Automation","Pearl Strike","Visuals","Detection","Interface"};
+    private static final int[][] PAGES={{0,10,6,1},{2,3},{4,5,7},{11,12},{8,13,9}};
     private static final String[][] HISTORY={
         {"Initial forecast only","No angle refinement","Updated prediction + refined angles"},null,
         {"No spread analysis","Less precise launch angles","Movement + refined angles"},
         {"Fixed zoom pivot","Dome stops at player height","Terrain dome + dual controls"},
         {"Updates once per tick","No planned / actual comparison","Live paths + visual offset"}};
     private static final Map<Config,String> GROUPS=Map.of(LOOK,"Freecam",RADIUS,"World",OFFSET,"Line position",
-            FIRED,"In flight",DISTANCE,"Limits",WATERMARK,"Watermark");
-    private int tab=TAB.value,nav=Math.max(0,tab-5),drag,sliderX,sliderW;
+            FIRED,"In flight",DISTANCE,"Limits",WATERMARK,"Watermark",INEW,"Detection filters",COMPENSATE,"Prediction",SAFE,"Safety",INOTIFY,"Display");
+    private int tab=TAB.value,nav=-1,drag,sliderX,sliderW;
     private boolean editor,history,editingPrefix;
     private Config slider;
     private KeyMapping listening;
@@ -41,16 +43,28 @@ final class Settings extends PanelScreen {
         text(g,"HELPER   "+RELEASE,l+49,top+11,WHITE);
         button(g,l+w-26,top+6,19,"x",false,this::onClose);
         g.fill(l+9,top+28,l+w-9,top+29,TILE);
-        int visibleTabs=Math.min(TABS.length,(h-66)/20);
-        nav=Math.clamp(nav,0,TABS.length-visibleTabs);
+        var pages=new ArrayList<Integer>();
+        for(int i=0;i<PAGES.length;i++) {
+            pages.add(-1-i);
+            if(!folded.contains(CATEGORIES[i])) for(int id:PAGES[i]) pages.add(id);
+        }
+        int visibleTabs=Math.min(pages.size(),(h-66)/20);
+        if(nav==-1) nav=pages.indexOf(tab)-visibleTabs/2;
+        nav=Math.clamp(nav,0,pages.size()-visibleTabs);
         for(int i=0;i<visibleTabs;i++) {
-            int n=nav+i;
+            int n=pages.get(nav+i);
+            if(n<0) {
+                String category=CATEGORIES[-1-n];
+                text(g,(folded.contains(category)?"+ ":"- ")+category,l+10,top+41+20*i,MINT);
+                buttons.add(new Button(l+8,top+36+20*i,80,18,a->{if(!folded.add(category)) folded.remove(category);}));
+                continue;
+            }
             button(g,l+8,top+36+20*i,80,TABS[n],n==tab,()->{TAB.value=tab=n;history=false;});
         }
-        if(visibleTabs<TABS.length) {
-            int start=top+36+nav*20*visibleTabs/TABS.length;
-            g.fill(l+89,start,l+91,start+20*visibleTabs*visibleTabs/TABS.length,MINT);
-            button(g,l+w-76,top+6,21,"^",false,()->nav--);
+        if(visibleTabs<pages.size()) {
+            int start=top+36+nav*20*visibleTabs/pages.size();
+            g.fill(l+89,start,l+91,start+20*visibleTabs*visibleTabs/pages.size(),MINT);
+            button(g,l+w-76,top+6,21,"^",false,()->nav=Math.max(0,nav-1));
             button(g,l+w-52,top+6,21,"v",false,()->nav++);
         }
         button(g,l+8,top+h-27,80,"Edit HUD",false,()->editor=true);
@@ -63,7 +77,13 @@ final class Settings extends PanelScreen {
             button(g,left,base,right-left,"Restore default keys",false,Commands::restore);
             base+=22;
         }
+        if(tab==10) {
+            button(g,left,base,right-left,"V1   /   Range preview + test shot",true,()->mc.setScreen(new DomePreview(this)));
+            base+=22;
+        }
         var rows=new ArrayList<Object>();
+        if(tab==3) rows.add(HINTS);
+        if(tab==13) rows.add(ALERTS);
         if(tab==9) {
             rows.add("Prefix"); rows.addAll(binds.values());
         } else {
@@ -179,7 +199,7 @@ final class Settings extends PanelScreen {
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy) {
         if(history || editor || listening!=null || editingPrefix) return true;
         int n=(int)Math.signum(dy);
-        if(x<(width-Math.min(width-14,418))/2+94) nav-=n; else scroll[tab]-=n;
+        if(x<(width-Math.min(width-14,418))/2+94) nav=Math.max(0,nav-n); else scroll[tab]-=n;
         return true;
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean twice) {
@@ -194,7 +214,7 @@ final class Settings extends PanelScreen {
         for(Button b:buttons.reversed()) if(b.contains(mx,my)) { b.action().accept(e.button()==1?-1:1); return true; }
         if(history) { history=false; return true; }
         if(!editor) return false;
-        for(int i=1;i<=3;i++) {
+        for(int i=5;i>=1;i--) {
             drag=i;
             dx=e.x()-(width-dragWidth())*dragX().value/100;
             dy=e.y()-(height-dragHeight())*dragY().value/100;
@@ -202,10 +222,10 @@ final class Settings extends PanelScreen {
         }
         drag=0; return false;
     }
-    private Config dragX() { return drag==1?NX:drag==2?HX:WX; }
-    private Config dragY() { return drag==1?NY:drag==2?HY:WY; }
-    private int dragWidth() { return drag==1?196:drag==2?135:logoWidth(); }
-    private int dragHeight() { return drag==1?22:drag==2?38:logoHeight(); }
+    private Config dragX() { return switch(drag){case 1->NX;case 2->HX;case 3->WX;case 4->IX;default->SX;}; }
+    private Config dragY() { return switch(drag){case 1->NY;case 2->HY;case 3->WY;case 4->IY;default->SY;}; }
+    private int dragWidth() { return switch(drag){case 1->196;case 2->135;case 3->logoWidth();case 4->152;default->OverlayPanel.listWidth();}; }
+    private int dragHeight() { return switch(drag){case 1->22;case 2->38;case 3->logoHeight();case 4->56;default->OverlayPanel.listHeight();}; }
     @Override public boolean mouseDragged(MouseButtonEvent e,double x,double y) {
         if(slider!=null) { slide(e.x()); return true; }
         if(drag==0) return false;

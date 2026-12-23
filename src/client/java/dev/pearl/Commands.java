@@ -9,7 +9,8 @@ import static dev.pearl.Pearl.*;
 
 final class Commands {
     private static final Map<String,Config> modules=Map.of("interceptor",INTERCEPT,"trajectory",TRAJECTORY,
-            "throwassist",ASSIST,"landingesp",ESP,"watermark",WATERMARK,"debug",DEBUG,"dome",DOME);
+            "throwassist",ASSIST,"landingesp",ESP,"watermark",WATERMARK,"debug",DEBUG,"dome",DOME,
+            "irondome",IRON,"stasis",STASIS,"waypoints",MARKERS);
     static void bind(KeyMapping mapping,InputConstants.Key key) {
         if(mapping==binds.get("camera") && key.getType()==InputConstants.Type.MOUSE && key.getValue()<2)
             throw new IllegalArgumentException();
@@ -62,6 +63,46 @@ final class Commands {
                     chat("target set <x> <y> <z> / info / clear  •  throw");
                     chat("bind <action> <key> / list / reset  •  unbind <action>");
                     chat("prefix <char>  •  config save/reload/reset");
+                    chat("toggle irondome|stasis|waypoints  •  irondome status/range <m>/preview/stats/resetstats");
+                    chat("stasis list/nearest/waypoint <id>/ignore <id>/clear");
+                    chat("waypoint list/remove <id>/clear/toggle  •  tips on/off/next");
+                }
+                case "irondome" -> {
+                    switch(arg) {
+                        case "status","" -> chat(IRON.text()+" / "+PROTECT.value+"m / "+IronDome.status+" / tracking "+IronDome.count());
+                        case "range" -> {
+                            int r=Integer.parseInt(a[2]);
+                            if(r<PROTECT.min || r>PROTECT.max) throw new IllegalArgumentException();
+                            PROTECT.value=r;Config.save();chat("Protection: "+r+"m");
+                        }
+                        case "preview" -> open="preview";
+                        case "stats" -> chat(IronDome.stats());
+                        case "resetstats" -> {IronDome.resetStats();chat("Stats cleared");}
+                        default -> throw new IllegalArgumentException();
+                    }
+                }
+                case "stasis","waypoint" -> {
+                    boolean points=a[0].equals("waypoint");
+                    switch(arg) {
+                        case "list","" -> {
+                            var list=points?Stasis.waypoints():Stasis.nearby();
+                            chat(a[0]+": "+list.size());
+                            for(var p:list) chat(p.label()+" / "+p.status()+" / "+p.xyz());
+                        }
+                        case "nearest" -> OverlayPanel.nearest();
+                        case "waypoint","remove" -> Stasis.mark(Stasis.find(Integer.parseInt(a[2])),arg.equals("waypoint"));
+                        case "ignore" -> Stasis.ignore(Stasis.find(Integer.parseInt(a[2])));
+                        case "clear" -> {if(points) Stasis.clearPoints();else Stasis.clearScans();chat(a[0]+" cleared");}
+                        case "toggle" -> toggle(points?MARKERS:STASIS);
+                        default -> throw new IllegalArgumentException();
+                    }
+                }
+                case "tips" -> {
+                    switch(arg) {
+                        case "on","off" -> {TIPS.value=arg.equals("on")?1:0;Config.save();chat("Tips: "+TIPS.text());}
+                        case "next" -> {if(TIPS.on() && ALERTS.on()) OverlayPanel.nextTip();else chat("Enable notifications and tips first");}
+                        default -> throw new IllegalArgumentException();
+                    }
                 }
                 case "prefix" -> {
                     String s=raw.substring(1).strip().replaceFirst("(?i)^prefix\\s*","");

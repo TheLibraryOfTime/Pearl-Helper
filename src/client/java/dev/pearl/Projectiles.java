@@ -113,7 +113,7 @@ final class Projectiles {
                 physics=type==EXP?XP:POTION;
                 look=new Vec3(look.x,-Math.sin(Math.toRadians(pitch-20)),look.z).normalize();
             }
-            case WIND -> physics=LINEAR;
+            case WIND -> {physics=LINEAR;start=p.getEyePosition(partial);}
             case ROD -> {
                 if(p.fishing!=null) return;
                 Vec3 flat=Vec3.directionFromRotation(0,yaw);
