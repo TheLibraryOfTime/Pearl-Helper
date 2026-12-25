@@ -37,6 +37,8 @@ jump/sprint momentum and the terrain in the way. If a line is drawn, it is a lin
 
 ## Features
 
+![strike](images/strike.jpg)
+
 ### 🎯 Pearl Strike — tactical target manager
 
 Open the Strike Manager to plan a pearl from a bird's-eye view instead of aiming blind:
@@ -54,6 +56,8 @@ Open the Strike Manager to plan a pearl from a bird's-eye view instead of aiming
   the target, by a configurable safety radius.
 - Optional spread samples and a risk indicator so you know how uncertain a landing is before throwing.
 
+![interceptor](images/interceptor.jpg)
+
 ### 🛡️ Interceptor — counter-pearl automation
 
 When an enemy pearls away from you — fleeing, repositioning, or landing past you — the Interceptor
@@ -67,6 +71,8 @@ same landing spot so you arrive on top of them:
   friends/targets lists, "targets only", and combat detection based on damage you dealt/received
   (with per-condition time windows and "same opponent" / "match all" logic).
 - Enemy pearl paths can be drawn on screen so you can see what the Interceptor sees.
+
+![irondome](images/irondome.jpg)
 
 ### ⛨ Iron Dome — automatic pearl defense
 
